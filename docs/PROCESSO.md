@@ -62,7 +62,7 @@ tests/
 ```
 
 Rodar localmente: subir um Postgres (Docker ou `supabase start`), aplicar `supabase/migrations/` em ordem,
-carregar `tests/dados/`, rodar `tests/sql/` e depois `npx playwright test`.
+carregar os dados fictícios e rodar `tests/sql/` (`bash tests/sql/rodar.sh` faz as três coisas) e depois `npx playwright test`.
 
 Exemplo de verificação automática a cada Pull Request (`.github/workflows/verificar.yml`), para ativar quando a pasta `tests/` existir:
 

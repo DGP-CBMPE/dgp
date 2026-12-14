@@ -9,6 +9,7 @@ import { nomeMunicipio } from '../lib/municipios';
 import {
   Assunto, Campo, Filtro, OPS, Spec, VAZIO, aplicarFiltros, assuntos, campoDe, carregarAntiguidade, carregarMilitares,
   categoria, codificar, decodificar, descreverFiltro, enriquecer, exibirCategoria, filtroCompleto, linhaCasa, pivotar,
+  PerguntaInfo,
 } from '../lib/consultaLivre';
 import { Coluna, buscarTodos, exportarPdf, exportarXlsx, fmtCompetencia, fmtData, hojeISO, msgErro } from '../lib/util';
 import { Abas, Aviso, Badge, Botao, Campo as CampoUi, Cartao, Carregando, Modal, Tabela, Vazio, useToast } from '../components/ui';
@@ -69,10 +70,21 @@ export default function Consultas() {
     return (data || []).map((x: any) => x.ano as number);
   }, 300_000);
   const exercicio = spec.exercicio ?? exercicios.dados?.find((a) => a <= ANO - 1) ?? exercicios.dados?.[0] ?? null;
-  const lista = useMemo(() => assuntos(exercicio), [exercicio]);
+  const perguntas = useConsulta('cl:info:perguntas', async () => {
+    const { data, error } = await supabase.from('info_adicional_pergunta').select('*').order('ordem').order('id');
+    return error ? [] : (data || []) as PerguntaInfo[];
+  }, 300_000);
+  const lista = useMemo(() => assuntos(exercicio, perguntas.dados || []), [exercicio, perguntas.dados]);
   const assunto = lista.find((a) => a.id === spec.assunto) || lista[0];
   const usados = [spec.linhas, spec.colunas, spec.campoMedida, ...spec.filtros.map((f) => f.campo)];
   const precisaPaf = spec.assunto === 'militares' && usados.some((c) => c?.startsWith('paf_'));
+  const precisaInfo = spec.assunto === 'militares' && usados.some((c) => c?.startsWith('info_'));
+  const info = useConsulta(precisaInfo ? 'cl:info' : null, async () => {
+    const l = await buscarTodos<any>(() => supabase.from('militar_info_adicional').select('militar_id,pergunta_id,resposta').order('militar_id').order('pergunta_id'));
+    const mapa = new Map<string, Map<number, boolean>>();
+    for (const x of l) { const m = mapa.get(x.militar_id) || new Map(); m.set(x.pergunta_id, x.resposta); mapa.set(x.militar_id, m); }
+    return mapa;
+  }, 300_000);
 
   const mil = useConsulta(`cl:mil:${ref}`, () => carregarMilitares(ref), 300_000);
   const ant = useConsulta(ref === 'hoje' ? 'cl:ant' : null, carregarAntiguidade, 300_000);
@@ -104,7 +116,8 @@ export default function Consultas() {
         if (precisaPaf) for (const f of fer.dados || []) if (f.militar_id && f.exercicio === exercicio) {
           const l = paf.get(f.militar_id) || []; l.push(f); paf.set(f.militar_id, l);
         }
-        return militares.map((m) => { const r: any = { ...m, _paf: paf.get(m.id) }; r.m = r; return r; });
+        const inf = precisaInfo && ref === 'hoje' ? info.dados : null;
+        return militares.map((m) => { const r: any = { ...m, _paf: paf.get(m.id), _info: inf ? inf.get(m.id) || new Map() : undefined }; r.m = r; return r; });
       }
       case 'afastamentos':
         return afa.dados ? afa.dados.map((a) => ({ ...a, m: porId.get(a.militar_id) || semCad(a) })) : null;
@@ -121,7 +134,7 @@ export default function Consultas() {
       }
     }
     return null;
-  }, [dom, militares, assunto.id, afa.dados, fer.dados, mov.dados, porId, regiao, hoje, precisaPaf, exercicio]);
+  }, [dom, militares, assunto.id, afa.dados, fer.dados, mov.dados, porId, regiao, hoje, precisaPaf, exercicio, precisaInfo, info.dados, ref]);
 
   const campos = useMemo(() => assunto.campos.filter((c) => !c.disponivel || (linhasBase && c.disponivel(linhasBase))), [assunto, linhasBase]);
   const filtradas = useMemo(() => (linhasBase ? aplicarFiltros(linhasBase, { ...assunto, campos }, spec, hoje) : null), [linhasBase, assunto, campos, spec, hoje]);

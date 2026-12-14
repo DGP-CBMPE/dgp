@@ -10,6 +10,9 @@ do $$ begin
   if not exists (select 1 from versao_sistema where versao = '1.7') then
     raise exception 'A versão 1.7 não está aplicada neste banco.';
   end if;
+  if exists (select 1 from versao_sistema where versao = '1.8') then
+    raise exception 'A versão 1.8 está aplicada: rode antes o reverter_1_8.sql.';
+  end if;
 end $$;
 
 drop function if exists peculio_comparar(jsonb, text[]);

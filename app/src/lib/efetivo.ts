@@ -8,6 +8,7 @@ export const COLS_LISTA = [
   'afastado_hoje', 'afastamento_codigo', 'afastamento_nome', 'afastamento_fim', 'readaptado', 'horario_especial',
   'acumulacao_cargo', 'pcd', 'escolaridade', 'escolaridade_ordem', 'areas_formacao', 'idiomas', 'qtd_punicoes',
   'completude', 'pendencias', 'telefone1',
+  'municipio_residencia', 'residencia_municipio', 'residencia_uf', 'distancia_km', 'mesmo_municipio',   // 1.8.1
 ].join(',');
 
 export async function carregarEfetivo(escopo: number | null, situacao: string, colunas = COLS_LISTA) {
@@ -42,6 +43,8 @@ export const COLUNAS_EFETIVO: (Coluna & { id: string; contato?: boolean })[] = [
   { id: 'telefone', titulo: 'Telefone', valor: (r) => r.telefone1, largura: 16 },
   { id: 'telefone2', titulo: 'Telefone 2', valor: (r) => r.telefone2, largura: 16, contato: true },
   { id: 'endereco', titulo: 'Endereço', valor: (r) => r.endereco, largura: 50, contato: true },
+  { id: 'residencia', titulo: 'Município de residência', valor: (r) => (r.residencia_municipio ? `${r.residencia_municipio}/${r.residencia_uf}` : ''), largura: 24, contato: true },
+  { id: 'distancia', titulo: 'Distância até o trabalho (km)', valor: (r) => r.distancia_km, largura: 10, contato: true },
   { id: 'completude', titulo: 'Cadastro (%)', valor: (r) => r.completude, largura: 9 },
   { id: 'pendencias', titulo: 'Pendências', valor: (r) => (r.pendencias || []).join(', '), largura: 40 },
   { id: 'assinatura', titulo: 'Visto', valor: () => '', largura: 14 },

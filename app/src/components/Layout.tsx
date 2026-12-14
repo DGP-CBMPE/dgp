@@ -1,9 +1,11 @@
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../lib/auth';
 import { useConsulta } from '../lib/consulta';
 import { PAPEL, rpc } from '../lib/util';
-import { Badge } from './ui';
+import { Badge, Botao, Carregando, Modal } from './ui';
+
+const FeriasMilitar = lazy(() => import('../pages/Ferias').then((m) => ({ default: m.FeriasMilitar })));
 
 export default function Layout() {
   const { ctx, escopo, setEscopo, global, gestaoGlobal, podeEditarAlguma, sair } = useAuth();
@@ -91,11 +93,12 @@ export function gruposMenu({ gestaoGlobal, podeEditarAlguma }: { gestaoGlobal: b
   const g: GrupoMenu[] = [
     { id: 'painel', rotulo: 'Painel', icone: '▦', itens: [{ to: '/', rotulo: 'Painel' }] },
     { id: 'efetivo', rotulo: 'Efetivo', icone: '☰', tambem: ['/militar/'],
-      itens: [{ to: '/efetivo', rotulo: gestaoGlobal ? 'Militares' : 'Minhas OMEs' }, { to: '/peculio', rotulo: 'Pecúlio geral (todo o CBMPE)' }] },
+      itens: [{ to: '/efetivo', rotulo: gestaoGlobal ? 'Militares' : 'Minhas OMEs' }, { to: '/desligados', rotulo: 'Desligados' },
+        { to: '/saidas', rotulo: 'Saídas a confirmar' }, { to: '/peculio', rotulo: 'Pecúlio geral (todo o CBMPE)' }] },
     { id: 'afastamentos', rotulo: 'Afastamentos', icone: '⏸', itens: [{ to: '/afastamentos', rotulo: 'Afastamentos' }] },
     { id: 'ferias', rotulo: 'Férias (PAF)', icone: '☀', itens: [{ to: '/ferias', rotulo: 'Férias (PAF)' }] },
     { id: 'comportamento', rotulo: 'Comportamento', icone: '◈', itens: [{ to: '/comportamento', rotulo: 'Comportamento' }] },
-    { id: 'movimentacoes', rotulo: 'Movimentações', icone: '⇄', itens: [{ to: '/movimentacoes', rotulo: 'Inclusões e transferências' }, { to: '/desligamentos', rotulo: 'Desligamentos' }] },
+    { id: 'movimentacoes', rotulo: 'Movimentações', icone: '⇄', itens: [{ to: '/movimentacoes', rotulo: 'Inclusões e transferências' }], tambem: ['/desligamentos'] },
     { id: 'mensal', rotulo: 'Rotina mensal', icone: '☑', itens: [
       ...(podeEditarAlguma ? [{ to: '/conferencia', rotulo: '1. Conferência' }] : []),
       { to: '/entregas', rotulo: podeEditarAlguma ? '2. Entrega mensal' : 'Entrega mensal' }] },
@@ -104,7 +107,7 @@ export function gruposMenu({ gestaoGlobal, podeEditarAlguma }: { gestaoGlobal: b
   ];
   if (gestaoGlobal || podeEditarAlguma) {
     g.push({ id: 'admin', rotulo: 'Administração', icone: '⚙', itens: [
-      { to: '/admin', rotulo: gestaoGlobal ? 'Usuários e estrutura' : 'Seções da OME' },
+      { to: '/admin', rotulo: gestaoGlobal ? 'Usuários, estrutura e validações' : 'Seções e situações informadas' },
       ...(gestaoGlobal ? [{ to: '/atualizacao-mensal', rotulo: 'QOD e almanaque' }] : []),
       { to: '/auditoria', rotulo: 'Histórico de alterações' },
       { to: '/dicionario', rotulo: 'Dicionário de dados' },
@@ -157,14 +160,16 @@ function Sino() {
 function BuscaRapida({ onFechar }: { onFechar: () => void }) {
   const [t, setT] = useState('');
   const [i, setI] = useState(0);
+  const [civil, setCivil] = useState<any>(null);
   const nav = useNavigate();
-  const r = useConsulta(t.trim().length >= 2 ? `busca|${t.trim()}` : null, () => rpc<any[]>('buscar_militar', { p_texto: t.trim() }), 30_000);
+  const r = useConsulta(t.trim().length >= 2 ? `busca|${t.trim()}` : null, () => rpc<any[]>('buscar_pessoa', { p_texto: t.trim() }), 30_000);
   const lista = r.dados || [];
-  const ir = (m: any) => { onFechar(); nav(`/militar/${m.id}`); };
+  const ir = (p: any) => { if (p.tipo === 'CIVIL') { setCivil(p); return; } onFechar(); nav(`/militar/${p.id}`); };
+  if (civil) return <CivilModal c={civil} onFechar={onFechar} onVoltar={() => setCivil(null)} />;
   return (
     <div className="modal-fundo" onMouseDown={(e) => e.target === e.currentTarget && onFechar()}>
       <div className="modal busca-modal" role="dialog" aria-modal="true">
-        <input autoFocus placeholder="Nome, nome de guerra ou matrícula…" value={t}
+        <input autoFocus placeholder="Nome, nome de guerra, matrícula ou RG militar… (inclui servidores civis)" value={t}
           onChange={(e) => { setT(e.target.value); setI(0); }}
           onKeyDown={(e) => {
             if (e.key === 'Escape') onFechar();
@@ -174,15 +179,29 @@ function BuscaRapida({ onFechar }: { onFechar: () => void }) {
           }} />
         <ul className="lista-sel">
           {lista.map((m, k) => (
-            <li key={m.id} className={k === i ? 'ativo' : ''} onMouseEnter={() => setI(k)} onClick={() => ir(m)}>
-              <span><strong>{m.posto_completo} {m.nome}</strong>{m.nome_guerra && <span className="nota"> · {m.nome_guerra}</span>} <span className="nota">{m.matricula}</span></span>
+            <li key={m.tipo + m.id} className={k === i ? 'ativo' : ''} onMouseEnter={() => setI(k)} onClick={() => ir(m)}>
+              {m.tipo === 'CIVIL'
+                ? <span><strong>{m.nome}</strong> <Badge tom="azul">servidor civil</Badge>{m.cargo && <span className="nota"> · {m.cargo}</span>} <span className="nota">{m.matricula}</span></span>
+                : <span><strong>{m.posto_completo} {m.nome}</strong>{m.nome_guerra && <span className="nota"> · {m.nome_guerra}</span>} <span className="nota">{m.matricula}</span></span>}
               <span>{m.ome_sigla} {m.situacao !== 'ATIVO' && <Badge tom="vermelho">{m.situacao.toLowerCase()}</Badge>}</span>
             </li>
           ))}
-          {t.trim().length >= 2 && r.dados && !lista.length && <li className="nota">Nenhum militar encontrado nas OMEs que você acessa.</li>}
+          {t.trim().length >= 2 && r.dados && !lista.length && <li className="nota">Ninguém encontrado nas OMEs que você acessa.</li>}
         </ul>
-        <div className="nota busca-rodape">↑↓ para escolher · Enter abre a ficha · Esc fecha</div>
+        <div className="nota busca-rodape">↑↓ para escolher · Enter abre · Esc fecha</div>
       </div>
     </div>
+  );
+}
+
+/** Servidor civil: o cadastro serve às férias (PAF); aqui mostra os dados e os períodos de férias */
+function CivilModal({ c, onFechar, onVoltar }: { c: any; onFechar: () => void; onVoltar: () => void }) {
+  return (
+    <Modal aberto largo titulo={<>{c.nome} <Badge tom="azul">servidor civil</Badge></>} onFechar={onFechar}
+      rodape={<><Botao onClick={onVoltar}>‹ Voltar à busca</Botao><Botao onClick={onFechar}>Fechar</Botao></>}>
+      <p className="sub">Matrícula {c.matricula} · {c.ome_sigla}{c.cargo ? ` · ${c.cargo}` : ''} · {c.situacao === 'ATIVO' ? 'ativo' : 'inativo'}</p>
+      <p className="nota">O cadastro de servidores civis serve ao PAF (Férias › Servidores civis); não entra no efetivo, no QOD nem nos indicadores.</p>
+      <Suspense fallback={<Carregando />}><FeriasMilitar pessoa={{ civil_id: c.id }} /></Suspense>
+    </Modal>
   );
 }

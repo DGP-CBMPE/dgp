@@ -11,7 +11,7 @@ import type { LinhaPeculio } from '../lib/excel';
 
 const ROTULO: Record<string, string> = {
   posto_id: 'Posto/graduação', quadro_sigla: 'Quadro', ome_id: 'OME', ordem_antiguidade: 'Antiguidade', nome: 'Nome',
-  nome_guerra: 'Nome de guerra', numero_funcional: 'Nº funcional', sexo: 'Sexo', orgao_cessao: 'Órgão de cessão',
+  nome_guerra: 'Nome de guerra', numero_funcional: 'Nº funcional', rg_militar: 'RG militar', sexo: 'Sexo', orgao_cessao: 'Órgão de cessão',
   data_nascimento: 'Nascimento', data_ingresso: 'Data de ingresso', ano_ingresso: 'Ano de ingresso', data_promocao: 'Última promoção',
 };
 const IMPORTANTES = new Set(['ome_id', 'posto_id', 'quadro_sigla', 'nome']);
@@ -28,7 +28,9 @@ const chavePosto = (s: string) => {
 
 type Alteracao = { militar_id: string; matricula: string; nome: string; nome_guerra: string | null; posto: string; ome: string;
   campos: { campo: string; antes: string | null; depois: string | null; antes_txt: string | null; depois_txt: string | null }[] };
-type Resultado = { total_linhas: number; iguais: number; alteracoes: Alteracao[]; novos: any[]; ausentes: any[]; fora_de_servico: any[]; duplicadas: string[] };
+type Resultado = { total_linhas: number; iguais: number; alteracoes: Alteracao[]; novos: any[]; ausentes: any[]; fora_de_servico: any[]; duplicadas: string[];
+  retornos?: { militar_id: string; matricula: string; nome: string }[];
+  rg_conflitos?: { matricula: string; rg: string; motivo: string }[] };
 
 export default function ImportarPeculio({ onFechar }: { onFechar: () => void }) {
   const dom = useDominios();
@@ -47,6 +49,7 @@ export default function ImportarPeculio({ onFechar }: { onFechar: () => void }) 
   const [filtroCampo, setFiltroCampo] = useState('');
   const [busca, setBusca] = useState('');
   const [conferi, setConferi] = useState(false);
+  const [semAusencias, setSemAusencias] = useState(false);   // marcado = não registrar as ausências
   const [gravando, setGravando] = useState(false);
   const [feito, setFeito] = useState<any>(null);
 
@@ -70,7 +73,7 @@ export default function ImportarPeculio({ onFechar }: { onFechar: () => void }) 
         if (vistos.has(l.matricula)) problemas.push({ linha: l.linha, matricula: l.matricula, problema: 'Matrícula repetida na planilha: não será comparada' });
         vistos.add(l.matricula);
         return { linha: l.linha, matricula: l.matricula, posto_id, quadro_sigla: l.quadro, ome_id, nome: l.nome, nome_guerra: l.nome_guerra,
-          numero_funcional: l.numero_funcional, sexo: l.sexo, orgao_cessao: l.orgao_cessao, ordem_antiguidade: l.ordem_antiguidade,
+          numero_funcional: l.numero_funcional, rg_militar: l.rg_militar, sexo: l.sexo, orgao_cessao: l.orgao_cessao, ordem_antiguidade: l.ordem_antiguidade,
           ano_ingresso: l.ano_ingresso, data_nascimento: l.data_nascimento, data_ingresso: l.data_ingresso, data_promocao: l.data_promocao };
       });
       if (!linhas.length) throw new Error('A planilha não tem linhas com matrícula.');
@@ -100,7 +103,11 @@ export default function ImportarPeculio({ onFechar }: { onFechar: () => void }) 
   const b = semAcento(busca).toLowerCase();
   const visiveis = (res?.alteracoes || []).filter((a) => (!filtroCampo || a.campos.some((c) => c.campo === filtroCampo))
     && (!b || semAcento(`${a.nome} ${a.nome_guerra || ''} ${a.matricula}`).toLowerCase().includes(b)));
-  const parcial = res && res.ausentes.length > 0 && res.total_linhas < (res.total_linhas - res.novos.length + res.ausentes.length) * 0.8;
+  const ativosAprox = res ? res.total_linhas - res.novos.length + res.ausentes.length : 0;
+  const parcial = !!res && res.ausentes.length > 0 && (res.total_linhas < ativosAprox * 0.8 || res.ausentes.length > Math.max(20, ativosAprox / 10));
+  const registrarAus = !!res && res.ausentes.length > 0 && !parcial && !semAusencias;
+  const retornos = res?.retornos || [];
+  const temAlgo = selecionadas.length + novosSel.length + (registrarAus ? res!.ausentes.length : 0) + retornos.length > 0;
 
   const marcarTodos = (on: boolean) => setDesmarcados((d) => { const n = new Set(d); visiveis.forEach((a) => (on ? n.delete(a.militar_id) : n.add(a.militar_id))); return n; });
   const exportar = async () => {
@@ -115,7 +122,8 @@ export default function ImportarPeculio({ onFechar }: { onFechar: () => void }) 
     setGravando(true); setErro(null);
     try {
       const alteracoes = selecionadas.map((a) => ({ militar_id: a.militar_id, campos: Object.fromEntries(camposValidos(a).map((c) => [c.campo, c.depois])) }));
-      const r = await rpc('peculio_aplicar', { p_referencia: referencia, p_documento: documento || null, p_alteracoes: alteracoes, p_novos: novosSel });
+      const r = await rpc('peculio_aplicar', { p_referencia: referencia, p_documento: documento || null, p_alteracoes: alteracoes, p_novos: novosSel,
+        p_ausentes: registrarAus ? res!.ausentes.map((a) => a.militar_id) : [], p_retornos: retornos.map((x) => x.militar_id) });
       setFeito(r); setEtapa('feito');
       invalidar('');
       toast('Pecúlio aplicado.');
@@ -135,7 +143,10 @@ export default function ImportarPeculio({ onFechar }: { onFechar: () => void }) 
         <div><strong>{feito?.transferencias ?? 0}</strong><span>transferências registradas</span></div>
         <div><strong>{feito?.mudancas_de_posto ?? 0}</strong><span>mudanças de posto</span></div>
         <div><strong>{feito?.inclusoes ?? 0}</strong><span>inclusões</span></div>
+        <div><strong>{feito?.ausencias ?? 0}</strong><span>saídas a confirmar</span></div>
+        {!!feito?.retornos && <div><strong>{feito.retornos}</strong><span>voltaram ao efetivo</span></div>}
       </div>
+      {!!feito?.ausencias && <Aviso tom="info">Os {feito.ausencias} militares que não constam no pecúlio saíram da contagem do efetivo e estão em Efetivo &gt; Saídas a confirmar. As OMEs foram avisadas pelo sino para informar o que houve.</Aviso>}
       <p className="nota">Tudo ficou no histórico de alterações com a origem "pecúlio". As transferências e inclusões aparecem em Movimentações com o documento "Pecúlio de {fmtData(referencia)}".
         {feito?.mudancas_de_posto ? ' Quem mudou de posto sem número de antiguidade na planilha ficou sem antiguidade até o próximo almanaque.' : ''}</p>
     </Modal>
@@ -163,13 +174,20 @@ export default function ImportarPeculio({ onFechar }: { onFechar: () => void }) 
   if (etapa === 'confirmar') return (
     <Modal aberto titulo="Confirmar a atualização pelo pecúlio" onFechar={() => setEtapa('revisao')}
       rodape={<><Botao onClick={() => setEtapa('revisao')}>Voltar à conferência</Botao>
-        <Botao variante="primario" disabled={!conferi || gravando || (!selecionadas.length && !novosSel.length)} onClick={aplicar}>{gravando ? 'Gravando…' : 'Gravar'}</Botao></>}>
+        <Botao variante="primario" disabled={!conferi || gravando || !temAlgo} onClick={aplicar}>{gravando ? 'Gravando…' : 'Gravar'}</Botao></>}>
       <p>Pecúlio de <strong>{fmtData(referencia)}</strong>{documento ? ` · ${documento}` : ''}. Serão gravados:</p>
       <ul className="lista-simples">
         <li><strong>{selecionadas.length}</strong> militar(es) com dados atualizados</li>
         <li><strong>{resumoSel.transferencias}</strong> transferência(s) de OME, registradas em Movimentações (a seção da OME antiga é retirada)</li>
         <li><strong>{resumoSel.postos}</strong> mudança(s) de posto/graduação</li>
         <li><strong>{novosSel.length}</strong> inclusão(ões) de militar novo</li>
+        {res.ausentes.length > 0 && (parcial
+          ? <li>Os <strong>{res.ausentes.length}</strong> fora do pecúlio <strong>não</strong> serão registrados: a planilha parece parcial.</li>
+          : <li>
+              <strong>{registrarAus ? res.ausentes.length : 0}</strong> saída(s) a confirmar: quem não consta no pecúlio deixa de contar no efetivo até a DGP decidir (Efetivo &gt; Saídas a confirmar)
+              <label className="check"><input type="checkbox" checked={semAusencias} onChange={(e) => setSemAusencias(e.target.checked)} /> Não registrar as ausências desta vez</label>
+            </li>)}
+        {retornos.length > 0 && <li><strong>{retornos.length}</strong> militar(es) com saída a confirmar voltam ao efetivo por constarem nesta planilha</li>}
         {camposOff.size > 0 && <li>Campos que <strong>não</strong> serão atualizados: {[...camposOff].map((c) => ROTULO[c] || c).join(', ')}</li>}
       </ul>
       <label className="check"><input type="checkbox" checked={conferi} onChange={(e) => setConferi(e.target.checked)} /> Conferi as alterações e confirmo que vêm do pecúlio oficial</label>
@@ -182,8 +200,8 @@ export default function ImportarPeculio({ onFechar }: { onFechar: () => void }) 
       rodape={<>
         <Botao onClick={() => setEtapa('arquivo')}>Trocar arquivo</Botao>
         <Botao onClick={exportar}>Baixar comparação (Excel)</Botao>
-        <Botao variante="primario" disabled={!selecionadas.length && !novosSel.length} onClick={() => setEtapa('confirmar')}>
-          Revisar e gravar ({selecionadas.length + novosSel.length})
+        <Botao variante="primario" disabled={!temAlgo} onClick={() => setEtapa('confirmar')}>
+          Revisar e gravar
         </Botao>
       </>}>
       <p className="nota">{leitura.arquivo} · aba "{leitura.aba}" · colunas usadas: {leitura.colunas.map((c) => c.rotulo).join(', ')}</p>
@@ -193,6 +211,7 @@ export default function ImportarPeculio({ onFechar }: { onFechar: () => void }) 
         <div><strong>{res.alteracoes.length}</strong><span>com diferença</span></div>
         <div><strong>{res.novos.length}</strong><span>não cadastrados</span></div>
         <div><strong>{res.ausentes.length}</strong><span>fora do pecúlio</span></div>
+        {retornos.length > 0 && <div><strong>{retornos.length}</strong><span>voltaram ao pecúlio</span></div>}
       </div>
       {parcial && <Aviso tom="alerta">A planilha parece ter só parte do efetivo: os {res.ausentes.length} "fora do pecúlio" podem ser apenas quem não estava no arquivo.</Aviso>}
       {porCampo.length > 0 && <div className="campo campo-inteira">
@@ -210,7 +229,7 @@ export default function ImportarPeculio({ onFechar }: { onFechar: () => void }) 
         { id: 'alteracoes', rotulo: `Diferenças (${res.alteracoes.length})` },
         { id: 'novos', rotulo: `Não cadastrados (${res.novos.length})` },
         { id: 'ausentes', rotulo: `Fora do pecúlio (${res.ausentes.length})` },
-        { id: 'problemas', rotulo: `Problemas de leitura (${leitura.problemas.length + res.fora_de_servico.length + res.duplicadas.length})` },
+        { id: 'problemas', rotulo: `Problemas de leitura (${leitura.problemas.length + res.fora_de_servico.length + res.duplicadas.length + (res.rg_conflitos?.length || 0)})` },
       ]} />
 
       {aba === 'alteracoes' && <>
@@ -251,7 +270,9 @@ export default function ImportarPeculio({ onFechar }: { onFechar: () => void }) 
       </>}
 
       {aba === 'ausentes' && <>
-        <Aviso tom="info">Militares ativos no sistema que não aparecem na planilha. <strong>Nada muda para eles.</strong> Se algum saiu do CBMPE, registre em Movimentações &gt; Desligamentos.</Aviso>
+        {parcial
+          ? <Aviso tom="alerta">Militares ativos no sistema que não aparecem na planilha. Como a planilha parece parcial, <strong>nada muda para eles</strong>.</Aviso>
+          : <Aviso tom="info">Militares ativos no sistema que não aparecem na planilha. Ao gravar, eles <strong>deixam de contar no efetivo</strong> e vão para Efetivo &gt; Saídas a confirmar: a OME informa o que houve e a DGP confirma o desligamento ou os mantém ativos. Se voltarem no próximo pecúlio, voltam ao efetivo sozinhos. Você pode desligar isso na tela de confirmação.</Aviso>}
         <Tabela linhas={res.ausentes} chave={(n) => n.militar_id} compacta vazio="Todos os militares ativos estão no pecúlio."
           colunas={[{ id: 'matricula', titulo: 'Matrícula' }, { id: 'posto', titulo: 'Posto' }, { id: 'nome', titulo: 'Nome' }, { id: 'ome', titulo: 'OME' }]} />
       </>}
@@ -259,6 +280,7 @@ export default function ImportarPeculio({ onFechar }: { onFechar: () => void }) 
       {aba === 'problemas' && <>
         {res.fora_de_servico.length > 0 && <Aviso tom="alerta">{res.fora_de_servico.length} matrícula(s) do pecúlio estão desligadas no sistema e não foram comparadas: {res.fora_de_servico.slice(0, 8).map((x) => `${x.matricula} (${x.situacao.toLowerCase()})`).join(', ')}{res.fora_de_servico.length > 8 ? '…' : ''}</Aviso>}
         {res.duplicadas.length > 0 && <Aviso tom="alerta">Matrículas repetidas na planilha (não comparadas): {res.duplicadas.join(', ')}</Aviso>}
+        {!!res.rg_conflitos?.length && <Aviso tom="alerta">RG militar não atualizado em {res.rg_conflitos.length} linha(s), para conferência: {res.rg_conflitos.slice(0, 10).map((x) => `${x.matricula} (${x.rg}: ${x.motivo.toLowerCase()})`).join('; ')}{res.rg_conflitos.length > 10 ? '…' : ''}</Aviso>}
         <Tabela linhas={leitura.problemas} chave={(p) => `${p.linha}-${p.problema}`} compacta vazio="Nenhum problema de leitura."
           colunas={[{ id: 'linha', titulo: 'Linha' }, { id: 'matricula', titulo: 'Matrícula' }, { id: 'problema', titulo: 'Problema' }]} />
       </>}

@@ -10,6 +10,7 @@ import {
 } from '../lib/util';
 import { Aviso, Badge, Botao, Campo, Cartao, Carregando, Kpi, Modal, Tabela, Vazio, useToast } from '../components/ui';
 import { situacaoHoje } from './Efetivo';
+import { acharMunicipio, type Mun } from '../lib/residencia';
 
 const CAMPOS_DIF: [string, string][] = [
   ['posto_completo', 'posto'], ['secao_nome', 'seção'], ['atividade', 'atividade'], ['afastamento_codigo', 'afastamento'],
@@ -114,7 +115,7 @@ export default function Conferencia() {
     setGerando(true);
     try {
       const { gerarPlanilhaOme } = await import('../lib/excel');
-      const completos = await carregarEfetivo(ome, 'ATIVO', 'id,email,telefone2,endereco,nome_guerra');
+      const completos = await carregarEfetivo(ome, 'ATIVO', 'id,email,telefone2,endereco,nome_guerra,residencia_municipio,residencia_uf');
       const extra = new Map(completos.map((c: any) => [c.id, c]));
       await gerarPlanilhaOme({
         ome: sigla, competencia: fmtCompetencia(competencia),
@@ -123,7 +124,7 @@ export default function Conferencia() {
           return {
             matricula: m.matricula, posto: m.posto_completo, nome: m.nome, nome_guerra: x.nome_guerra || m.nome_guerra,
             secao: m.secao_nome, atividade: ATIVIDADE[m.atividade] || '', email: x.email, telefone1: m.telefone1, telefone2: x.telefone2,
-            endereco: x.endereco, ano_ingresso: m.ano_ingresso, escolaridade: [m.escolaridade, m.areas_formacao].filter(Boolean).join(' — '),
+            endereco: x.endereco, residencia: x.residencia_municipio ? `${x.residencia_municipio}/${x.residencia_uf}` : '', ano_ingresso: m.ano_ingresso, escolaridade: [m.escolaridade, m.areas_formacao].filter(Boolean).join(' — '),
             hoje: m.afastado_hoje ? `${m.afastamento_codigo} até ${fmtData(m.afastamento_fim)}` : 'Disponível',
           };
         }),
@@ -243,8 +244,9 @@ function PreviaPlanilha({ arquivo, onFechar, ome, competencia, dom, lista, onFei
   const analise = useConsulta(`planilha|${arquivo.name}|${arquivo.lastModified}|${arquivo.size}`, async () => {
     const { lerPlanilhaOme } = await import('../lib/excel');
     const lido = await lerPlanilhaOme(arquivo);
-    const completos = await carregarEfetivo(ome, 'ATIVO', 'id,email,telefone2,endereco,nome_guerra');
+    const completos = await carregarEfetivo(ome, 'ATIVO', 'id,email,telefone2,endereco,nome_guerra,municipio_residencia,residencia_municipio,residencia_uf');
     const extra = new Map(completos.map((c: any) => [c.id, c]));
+    const municipios = 'residencia' in (lido.militares[0] || {}) ? await buscarTodos<Mun>(() => supabase.from('municipio').select('codigo,nome,uf').order('codigo')) : [];
     const porMat = new Map(lista.map((m: any) => [m.matricula, { ...m, ...(extra.get(m.id) || {}) }]));
     const secoes = secoesDa(dom, ome);
     const erros: { linha: string; msg: string }[] = [];
@@ -286,6 +288,12 @@ function PreviaPlanilha({ arquivo, onFechar, ome, competencia, dom, lista, onFei
       if ('telefone1' in r) telefone('telefone1', 'Telefone');
       if ('telefone2' in r) telefone('telefone2', 'Telefone 2');
       if ('endereco' in r) comparar('endereco', 'Endereço', m.endereco || '', r.endereco, undefined, r.endereco);
+      if ('residencia' in r) {
+        const antes = m.residencia_municipio ? `${m.residencia_municipio}/${m.residencia_uf}` : '';
+        const x = r.residencia ? acharMunicipio(municipios, r.residencia) : null;
+        if (r.residencia && !x) erros.push({ linha: `Militares, linha ${r._linha}`, msg: `Município de residência "${r.residencia}" não encontrado (use Cidade/UF, ex.: Recife/PE)` });
+        else if (r.residencia.trim() !== antes) comparar('municipio_residencia', 'Município de residência', antes, x ? `${x.nome}/${x.uf}` : '', x ? x.codigo : '');
+      }
       if (r.nova_formacao_nivel || r.nova_formacao_area) {
         const n = dom.niveis.find((x) => igual(x.nome, r.nova_formacao_nivel));
         if (!n) erros.push({ linha: `Militares, linha ${r._linha}`, msg: 'Nova formação sem nível válido' });

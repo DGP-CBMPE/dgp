@@ -77,13 +77,13 @@ export function pdfFicha(m: any, afast: any[], sit: any[], form: any[], idiomas:
   const dados: [string, any][] = [
     ['OME', m.ome_sigla], ['Seção', m.secao_nome], ['Atividade', m.atividade === 'OPERACIONAL' ? 'Operacional' : m.atividade === 'ADMINISTRATIVO' ? 'Administrativo' : ''],
     ['Situação', m.situacao === 'ATIVO' ? (m.afastado_hoje ? `Afastado (${m.afastamento_nome}) até ${fmtData(m.afastamento_fim)}` : 'Ativo — disponível') : m.situacao],
-    ['Nº funcional', m.numero_funcional], ['Sexo', m.sexo === 'M' ? 'Masculino' : m.sexo === 'F' ? 'Feminino' : ''],
+    ['Nº funcional', m.numero_funcional], ['RG militar', m.rg_militar], ['Sexo', m.sexo === 'M' ? 'Masculino' : m.sexo === 'F' ? 'Feminino' : ''],
     ['Nascimento', m.data_nascimento ? fmtData(m.data_nascimento) : ''],
     ['Ingresso', m.data_ingresso ? fmtData(m.data_ingresso) : m.ano_ingresso], ['Última promoção', m.data_promocao ? fmtData(m.data_promocao) : ''],
     ['Cedido a', m.orgao_cessao],
     ['Comportamento', m.posto_ordem >= 8 && m.comportamento ? `${({ EXCEPCIONAL: 'Excepcional', OTIMO: 'Ótimo', BOM: 'Bom', INSUFICIENTE: 'Insuficiente', MAU: 'Mau' } as any)[m.comportamento]} desde ${fmtData(m.comportamento_data)}` : ''],
     ['Escolaridade', m.escolaridade], ['Idiomas', m.idiomas],
-    ['E-mail', m.email], ['Telefones', [m.telefone1, m.telefone2].filter(Boolean).join(' / ')], ['Endereço', m.endereco],
+    ['E-mail', m.email], ['Telefones', [m.telefone1, m.telefone2].filter(Boolean).join(' / ')], ['Endereço', m.endereco], ['Município de residência', m.residencia_municipio ? `${m.residencia_municipio}/${m.residencia_uf}` : null],
     ['Observações', m.observacoes],
   ];
   autoTable(doc, {

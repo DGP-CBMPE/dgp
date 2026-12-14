@@ -79,6 +79,14 @@ function camposMilitar(prefixo: string): Campo[] {
     { id: 'secao', rotulo: 'Seção', grupo: g('Lotação'), tipo: 'lista', valor: (r) => (M(r).secao_nome ? `${M(r).ome_sigla} · ${M(r).secao_nome}` : null) },
     { id: 'municipio', rotulo: 'Município', grupo: g('Lotação'), tipo: 'lista', valor: (r) => (M(r)._mun ? nomeMunicipio.get(M(r)._mun) : null) },
     { id: 'atividade', rotulo: 'Atividade', grupo: g('Lotação'), tipo: 'lista', valor: (r) => ATIVIDADE[M(r).atividade] || null },
+    // residência (1.8.1): município do IBGE; distância em linha reta até o município de trabalho
+    { id: 'residencia', rotulo: 'Município de residência', grupo: g('Residência'), tipo: 'lista', valor: (r) => (M(r).residencia_municipio ? `${M(r).residencia_municipio}/${M(r).residencia_uf}` : null), disponivel: (l) => l.some((r) => M(r).municipio_residencia != null) },
+    { id: 'residencia_uf', rotulo: 'Estado de residência', grupo: g('Residência'), tipo: 'lista', valor: (r) => M(r).residencia_uf, disponivel: (l) => l.some((r) => M(r).municipio_residencia != null) },
+    { id: 'mora_no_municipio', rotulo: 'Mora no município de trabalho', grupo: g('Residência'), tipo: 'bool', valor: (r) => M(r).mesmo_municipio, disponivel: (l) => l.some((r) => M(r).mesmo_municipio != null), dica: 'Município de trabalho: o da seção ou, se vazio, o da sede da OME' },
+    { id: 'distancia_km', rotulo: 'Distância residência–trabalho (km)', grupo: g('Residência'), tipo: 'numero', medida: true, valor: (r) => M(r).distancia_km, disponivel: (l) => l.some((r) => M(r).distancia_km != null), dica: 'Em linha reta, entre as sedes dos municípios' },
+    { id: 'faixa_distancia', rotulo: 'Faixa de distância residência–trabalho', grupo: g('Residência'), tipo: 'lista',
+      valor: (r) => { const d = M(r).distancia_km; return d == null ? null : d === 0 ? '0 (mesmo município)' : d <= 30 ? 'até 30 km' : d <= 60 ? '31 a 60 km' : d <= 100 ? '61 a 100 km' : d <= 200 ? '101 a 200 km' : 'mais de 200 km'; },
+      ordem: (r) => M(r).distancia_km ?? 9999, disponivel: (l) => l.some((r) => M(r).distancia_km != null) },
     { id: 'cedido', rotulo: 'Cedido a outro órgão', grupo: g('Lotação'), tipo: 'bool', valor: (r) => (M(r).id ? !!M(r).orgao_cessao : null), disponivel: (l) => l.some((r) => M(r).orgao_cessao != null), dica: 'Pelo pecúlio (coluna ÓRGÃO)' },
     { id: 'orgao_cessao', rotulo: 'Órgão de cessão', grupo: g('Lotação'), tipo: 'lista', valor: (r) => M(r).orgao_cessao || (M(r).id ? 'CBMPE (não cedido)' : null), disponivel: (l) => l.some((r) => M(r).orgao_cessao != null) },
     { id: 'situacao', rotulo: 'Situação funcional', grupo: g('Situação'), tipo: 'lista', valor: (r) => SITUACAO[M(r).situacao] || M(r).situacao },
@@ -122,7 +130,17 @@ const ORDEM_PAF = ['Gozou todas as parcelas', 'Gozou parte', 'Em gozo', 'Nenhuma
 // ---------------------------------------------------------------------
 // Assuntos
 // ---------------------------------------------------------------------
-export function assuntos(exercicio: number | null): Assunto[] {
+// Informações adicionais (1.8): um campo por pergunta; r._info = Map(pergunta_id → true/false), carregado quando usado
+export type PerguntaInfo = { id: number; pergunta: string; restrita: boolean; ativo: boolean; sexo?: string | null };
+const naoAplica = (p: PerguntaInfo, r: any) => !!p.sexo && !!M(r).sexo && M(r).sexo !== p.sexo;
+const camposInfo = (perguntas: PerguntaInfo[]): Campo[] => perguntas.map((p) => ({
+  id: `info_${p.id}`, rotulo: p.pergunta + (p.restrita ? ' (restrita)' : '') + (p.ativo ? '' : ' (desativada)'), grupo: 'Informações adicionais', tipo: 'lista',
+  valor: (r: any) => { const v = r._info?.get(p.id); return v === true ? 'Sim' : v === false ? 'Não' : naoAplica(p, r) ? 'Não se aplica' : null; },
+  ordem: (r: any) => { const v = r._info?.get(p.id); return v === true ? 0 : v === false ? 1 : naoAplica(p, r) ? 3 : 2; },
+  dica: '"(não informado)" = sem resposta; "Não se aplica" = pergunta de um só sexo. Disponível na data de hoje.',
+}));
+
+export function assuntos(exercicio: number | null, perguntas: PerguntaInfo[] = []): Assunto[] {
   const ex = exercicio ? ` ${exercicio}` : '';
   return [
     {
@@ -133,6 +151,7 @@ export function assuntos(exercicio: number | null): Assunto[] {
         { id: 'paf_situacao', rotulo: `Situação no PAF${ex}`, grupo: 'Férias (PAF)', tipo: 'lista', valor: (r) => (exercicio ? situacaoPaf(r._paf) : null), ordem: (r) => ORDEM_PAF.indexOf(situacaoPaf(r._paf)) },
         { id: 'paf_dias', rotulo: `Dias gozados no PAF${ex}`, grupo: 'Férias (PAF)', tipo: 'numero', medida: true, valor: (r) => (exercicio ? (r._paf || []).reduce((a: number, p: any) => a + (p.status === 'GOZADA' ? p.dias : p.status === 'INTERROMPIDA' ? p.dias_efetivos || 0 : 0), 0) : null) },
         { id: 'paf_parcelas', rotulo: `Parcelas no PAF${ex}`, grupo: 'Férias (PAF)', tipo: 'numero', valor: (r) => (exercicio ? (r._paf || []).filter((p: any) => p.situacao !== 'CANCELADA').length : null) },
+        ...camposInfo(perguntas),
       ],
     },
     {
@@ -346,6 +365,8 @@ const COLS_MIL = ['id', 'matricula', 'nome', 'nome_guerra', 'posto_id', 'posto_s
   'ome_id', 'ome_sigla', 'secao_id', 'secao_nome', 'atividade', 'ano_ingresso', 'data_ingresso', 'ordem_antiguidade', 'situacao',
   'afastado_hoje', 'afastamento_codigo', 'afastamento_nome', 'afastamento_fim', 'readaptado', 'horario_especial', 'acumulacao_cargo', 'pcd',
   'escolaridade', 'escolaridade_ordem', 'areas_formacao', 'idiomas', 'qtd_punicoes', 'completude'];
+// campo da versão 1.8 (RG militar): idem
+const COLS_18 = ['rg_militar', 'municipio_residencia', 'residencia_municipio', 'residencia_uf', 'distancia_km', 'mesmo_municipio'];   // + residência (1.8.1)
 // campos da versão 1.4 (pecúlio, almanaque e comportamento): se o banco ainda não tiver, a consulta segue sem eles
 const COLS_14 = ['sexo', 'data_nascimento', 'orgao_cessao', 'data_promocao', 'comportamento', 'comportamento_data'];
 
@@ -355,6 +376,9 @@ export async function carregarMilitares(referencia: string, extras: string[] = [
     return l.map((x: any) => x.dados);
   }
   const cols = [...COLS_MIL, ...COLS_14, ...extras].join(',');
+  try {
+    return await buscarTodos(() => supabase.from('v_militar').select([cols, ...COLS_18].join(',')).order('id'));
+  } catch { /* banco anterior à 1.8 */ }
   try {
     return await buscarTodos(() => supabase.from('v_militar').select(cols).order('id'));
   } catch {

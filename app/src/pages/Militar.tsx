@@ -11,11 +11,15 @@ import { invalidar, useConsulta } from '../lib/consulta';
 import { carregarAntiguidade } from '../lib/consultaLivre';
 import { mapaRegioes } from '../lib/regioes';
 import DesligamentoModal from '../components/Desligamento';
+import { FaixaSituacao } from '../components/Saidas';
 import { diferencas, NOME_OPERACAO, NOME_TABELA } from '../lib/auditoria';
 import { Abas, Aviso, Badge, Botao, Campo, Carregando, Confirmar, Modal, Tabela, useToast } from '../components/ui';
 import CrudFilho from '../components/CrudFilho';
+import { InfoAdicionalMilitar } from '../components/InfoAdicional';
+import { RecusarModal, badgeValidacao } from '../components/Validacoes';
 import { Completude, marcadores, situacaoHoje } from './Efetivo';
 import { FeriasMilitar } from './Ferias';
+import { UFS, textoDistancia, useMunicipios } from '../lib/residencia';
 
 export default function Militar() {
   const { id } = useParams();
@@ -29,6 +33,7 @@ export default function Militar() {
   const [aba, setAba] = useState('dados');
   const [modal, setModal] = useState<'' | 'transferir' | 'reincluir' | 'excluir'>('');
   const [desligar, setDesligar] = useState(false);
+  const [corrigir, setCorrigir] = useState<any>(null);
   const [gerandoFicha, setGerandoFicha] = useState(false);
   const ant = useConsulta(novo ? null : 'cl:ant', carregarAntiguidade, 300_000);
 
@@ -58,7 +63,7 @@ export default function Militar() {
   if (!m || !dom) return <Carregando />;
 
   const editavel = novo || (podeEditarOme(m.ome_id) && m.situacao === 'ATIVO');
-  const editavelDgp = editavel && gestaoGlobal;   // situações funcionais, comportamento e punições (1.4.1)
+  const editavelDgp = editavel && gestaoGlobal;   // comportamento e punições (1.4.1); situações funcionais: OME informa, DGP valida (1.8)
   const soDgp = !gestaoGlobal && editavel && <p className="nota so-dgp">Consulta: este registro é lançado e alterado somente pela DGP.</p>;
 
   if (novo && !gestaoGlobal) return <div className="pagina"><Aviso tom="info">A inclusão de militares é feita pela DGP. Para um militar que chegou à OME, peça à DGP o registro da transferência.</Aviso><Botao onClick={() => nav('/efetivo')}>Voltar ao efetivo</Botao></div>;
@@ -71,7 +76,7 @@ export default function Militar() {
           <h1>{novo ? 'Novo militar' : <>{m.posto_completo} {m.nome}</>}</h1>
           {!novo && (
             <p className="sub">
-              Mat. {m.matricula} · {m.ome_sigla}{m.secao_nome ? ` · ${m.secao_nome}` : ''}{m.orgao_cessao ? ` · cedido: ${m.orgao_cessao}` : ''} · {m.situacao === 'ATIVO' ? situacaoHoje(m) : <Badge tom="vermelho">{SITUACAO[m.situacao]}</Badge>} {marcadores(m)}
+              Mat. {m.matricula} · {m.ome_sigla}{m.secao_nome ? ` · ${m.secao_nome}` : ''}{m.orgao_cessao ? ` · cedido: ${m.orgao_cessao}` : ''} · {situacaoHoje(m)} {marcadores(m)}
               {m.posto_ordem >= 8 && m.comportamento && <> · comportamento <BadgeComportamento c={m.comportamento} /></>}
             </p>
           )}
@@ -90,23 +95,26 @@ export default function Militar() {
             {m.situacao === 'ATIVO' && gestaoGlobal && <Botao onClick={() => setModal('transferir')}>Transferir</Botao>}
             {m.situacao === 'ATIVO' && gestaoGlobal && <Botao onClick={() => setDesligar(true)}>Registrar desligamento</Botao>}
             <Botao onClick={fichaPdf} disabled={gerandoFicha}>{gerandoFicha ? 'Gerando…' : 'Ficha em PDF'}</Botao>
-            {m.situacao !== 'ATIVO' && gestaoGlobal && <Botao onClick={() => setModal('reincluir')}>Reincluir</Botao>}
+            {m.situacao !== 'ATIVO' && m.situacao !== 'A_CONFIRMAR' && gestaoGlobal && <Botao onClick={() => setModal('reincluir')}>Reincluir</Botao>}
             {admin && <Botao variante="perigo" onClick={() => setModal('excluir')}>Excluir cadastro</Botao>}
           </div>
         )}
       </div>
 
+      {!novo && m.situacao !== 'ATIVO' && <FaixaSituacao m={m} onMudou={mudou} onCorrigir={setCorrigir} />}
+
       {!novo && (
         <Abas ativa={aba} onChange={setAba} abas={[
           { id: 'dados', rotulo: 'Dados' }, { id: 'afast', rotulo: 'Afastamentos' }, { id: 'situacoes', rotulo: 'Situações funcionais' },
-          { id: 'formacao', rotulo: 'Formação e idiomas' }, { id: 'punicoes', rotulo: m.posto_ordem >= 8 ? 'Comportamento e punições' : 'Punições' },
+          { id: 'formacao', rotulo: 'Formação e idiomas' }, { id: 'info', rotulo: 'Informações adicionais' }, { id: 'punicoes', rotulo: m.posto_ordem >= 8 ? 'Comportamento e punições' : 'Punições' },
           { id: 'ferias', rotulo: 'Férias' }, { id: 'mov', rotulo: 'Movimentações' }, { id: 'hist', rotulo: 'Histórico' },
         ]} />
       )}
 
       {aba === 'dados' && <DadosMilitar m={m} novo={novo} editavel={editavel} dom={dom} onSalvo={(nid) => { toast('Ficha salva.'); ['efetivo', 'painel', 'pendencias', 'conferencia'].forEach(invalidar); novo ? nav(`/militar/${nid}`, { replace: true }) : carregar(); }} />}
       {aba === 'afast' && <AfastamentosMilitar m={m} editavel={editavel} dom={dom} onMudou={mudou} />}
-      {aba === 'situacoes' && <>{soDgp}<SituacoesMilitar m={m} editavel={editavelDgp} onMudou={mudou} /></>}
+      {aba === 'situacoes' && <SituacoesMilitar m={m} editavel={editavel} onMudou={mudou} />}
+      {aba === 'info' && <InfoAdicionalMilitar m={m} editavel={editavel} />}
       {aba === 'formacao' && <FormacaoMilitar m={m} editavel={editavel} dom={dom} onMudou={mudou} />}
       {aba === 'punicoes' && <>
         {soDgp}
@@ -120,6 +128,10 @@ export default function Militar() {
       {!novo && <AcoesMovimentacao modal={modal} setModal={setModal} m={m} dom={dom} onFeito={mudou} />}
       {!novo && desligar && gestaoGlobal && <DesligamentoModal militar={m} modo="efetivar" onFechar={() => setDesligar(false)}
         onFeito={() => { setDesligar(false); toast('Desligamento registrado.'); invalidar('deslig'); mudou(); }} />}
+      {!novo && corrigir && gestaoGlobal && <DesligamentoModal militar={m} modo="corrigir"
+        inicial={{ motivo: corrigir.motivo_id, data: corrigir.data_situacao, publicacao: corrigir.publicacao_desligamento, processo: corrigir.processo_sei }}
+        onFechar={() => setCorrigir(null)}
+        onFeito={() => { setCorrigir(null); toast('Desligamento corrigido.'); ['deslig', 'saidas'].forEach(invalidar); mudou(); }} />}
     </div>
   );
 }
@@ -132,9 +144,10 @@ function DadosMilitar({ m, novo, editavel, dom, onSalvo }: { m: any; novo: boole
   const inicial = useMemo(() => novo ? {
     matricula: params.get('matricula') || '', nome: '', nome_guerra: '', posto_id: '', quadro_sigla: '',
     ome_id: escopo && podeEditarOme(escopo) ? escopo : omesEditaveis.length === 1 ? omesEditaveis[0].id : '',
-    secao_id: '', atividade: '', ano_ingresso: '', ordem_antiguidade: '', email: '', telefone1: '', telefone2: '', endereco: '', observacoes: '', documento: '',
-    sexo: '', data_nascimento: '', numero_funcional: '', orgao_cessao: '', data_promocao: '',
-  } : { ...m, posto_id: m.posto_id, quadro_sigla: m.quadro_sigla || '', secao_id: m.secao_id || '', atividade: m.atividade || '', sexo: m.sexo || '' },
+    secao_id: '', atividade: '', ano_ingresso: '', ordem_antiguidade: '', email: '', telefone1: '', telefone2: '', endereco: '', municipio_residencia: '', _uf: 'PE', observacoes: '', documento: '',
+    sexo: '', data_nascimento: '', numero_funcional: '', rg_militar: '', orgao_cessao: '', data_promocao: '',
+  } : { ...m, posto_id: m.posto_id, quadro_sigla: m.quadro_sigla || '', secao_id: m.secao_id || '', atividade: m.atividade || '', sexo: m.sexo || '',
+    municipio_residencia: m.municipio_residencia || '', _uf: m.residencia_uf || 'PE' },
   [m, novo]); // eslint-disable-line
   const [f, setF] = useState<any>(inicial);
   const [erro, setErro] = useState<string | null>(null);
@@ -160,10 +173,11 @@ function DadosMilitar({ m, novo, editavel, dom, onSalvo }: { m: any; novo: boole
       ordem_antiguidade: f.ordem_antiguidade === '' || f.ordem_antiguidade === null ? null : Number(f.ordem_antiguidade),
       email: f.email?.trim() || null, telefone1: f.telefone1 || null, telefone2: f.telefone2 || null,
       endereco: f.endereco?.trim() || null, observacoes: f.observacoes?.trim() || null,
+      municipio_residencia: f.municipio_residencia ? Number(f.municipio_residencia) : null,
     };
     if (novo || gestaoGlobal) Object.assign(dados, {   // dados do pecúlio e do almanaque: na inclusão ou pela DGP
       ano_ingresso: f.ano_ingresso ? Number(f.ano_ingresso) : null,
-      nome_guerra: f.nome_guerra || null, sexo: f.sexo || null, data_nascimento: f.data_nascimento || null, numero_funcional: f.numero_funcional?.trim() || null,
+      nome_guerra: f.nome_guerra || null, sexo: f.sexo || null, data_nascimento: f.data_nascimento || null, numero_funcional: f.numero_funcional?.trim() || null, rg_militar: f.rg_militar?.trim() || null,
       orgao_cessao: f.orgao_cessao?.trim() || null, data_promocao: f.data_promocao || null,
     });
     setSalvando(true);
@@ -200,6 +214,7 @@ function DadosMilitar({ m, novo, editavel, dom, onSalvo }: { m: any; novo: boole
         <Campo rotulo="Nome completo *" largura="meia"><input value={f.nome} disabled={oficial} onChange={(e) => set('nome', e.target.value)} /></Campo>
         <Campo rotulo="Nome de guerra"><input value={f.nome_guerra || ''} disabled={oficial} onChange={(e) => set('nome_guerra', e.target.value)} /></Campo>
         <Campo rotulo="Nº funcional" dica="Do pecúlio, ex.: 2441616/01"><input value={f.numero_funcional || ''} disabled={oficial} onChange={(e) => set('numero_funcional', e.target.value.replace(/[^0-9/]/g, ''))} /></Campo>
+        <Campo rotulo="RG militar" dica="Do pecúlio"><input value={f.rg_militar || ''} disabled={oficial} onChange={(e) => set('rg_militar', e.target.value.toUpperCase().replace(/[^0-9A-Z./-]/g, ''))} /></Campo>
         <Campo rotulo="Sexo">
           <select value={f.sexo || ''} disabled={oficial} onChange={(e) => set('sexo', e.target.value)}>
             <option value="">(não informado)</option>{Object.entries(SEXO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -234,7 +249,7 @@ function DadosMilitar({ m, novo, editavel, dom, onSalvo }: { m: any; novo: boole
         </Campo>
         {!novo && !gestaoGlobal && editavel && (
           <div className="campo campo-meia"><span className="campo-rotulo">Dados oficiais</span>
-            <span className="nota">Posto, quadro, nome, nome de guerra, nº funcional, sexo, nascimento, antiguidade, ingresso, promoção e órgão de cessão são mantidos pela DGP (pecúlio e almanaque). Se algo estiver errado, avise a DGP.</span></div>
+            <span className="nota">Posto, quadro, nome, nome de guerra, nº funcional, RG militar, sexo, nascimento, antiguidade, ingresso, promoção e órgão de cessão são mantidos pela DGP (pecúlio e almanaque). Se algo estiver errado, avise a DGP.</span></div>
         )}
 
         <h4 className="form-secao">Lotação</h4>
@@ -268,6 +283,7 @@ function DadosMilitar({ m, novo, editavel, dom, onSalvo }: { m: any; novo: boole
         <Campo rotulo="Telefone (WhatsApp)"><input value={f.telefone1 || ''} disabled={dis} onChange={(e) => set('telefone1', mascaraTelefone(e.target.value))} placeholder="(81) 9XXXX-XXXX" /></Campo>
         <Campo rotulo="Telefone 2"><input value={f.telefone2 || ''} disabled={dis} onChange={(e) => set('telefone2', mascaraTelefone(e.target.value))} /></Campo>
         <Campo rotulo="Endereço" largura="inteira"><input value={f.endereco || ''} disabled={dis} onChange={(e) => set('endereco', e.target.value)} /></Campo>
+        <Residencia f={f} set={set} dis={dis} m={novo ? null : m} />
         <Campo rotulo="Observações" largura="inteira"><textarea rows={2} value={f.observacoes || ''} disabled={dis} onChange={(e) => set('observacoes', e.target.value)} /></Campo>
       </div>
       {erro && <Aviso tom="erro">{erro}</Aviso>}
@@ -275,6 +291,40 @@ function DadosMilitar({ m, novo, editavel, dom, onSalvo }: { m: any; novo: boole
       {!editavel && !novo && <p className="nota">Somente leitura.</p>}
     </div></div>
   );
+}
+
+/** Estado e município de residência (1.8.1): o estado filtra a lista; grava-se só o município */
+function Residencia({ f, set, dis, m }: { f: any; set: (k: string, v: any) => void; dis: boolean; m: any }) {
+  const mun = useMunicipios();
+  const toast = useToast();
+  const doEstado = useMemo(() => (mun.dados || []).filter((x) => x.uf === f._uf).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')), [mun.dados, f._uf]);
+  const peloEndereco = async () => {
+    try {
+      const c = await rpc<number | null>('municipio_do_endereco', { p_endereco: f.endereco || '' });
+      const x = c ? (mun.dados || []).find((y) => y.codigo === c) : null;
+      if (!x) { toast('Não encontrei o município no endereço. Escolha na lista.', 'erro'); return; }
+      set('_uf', x.uf); set('municipio_residencia', x.codigo);
+    } catch (e) { toast(msgErro(e), 'erro'); }
+  };
+  const mudouAqui = m && String(m.municipio_residencia || '') !== String(f.municipio_residencia || '');
+  return <>
+    <Campo rotulo="Estado de residência">
+      <select value={f._uf} disabled={dis} onChange={(e) => { set('_uf', e.target.value); set('municipio_residencia', ''); }}>
+        {UFS.map(([u, n]) => <option key={u} value={u}>{u} · {n}</option>)}
+      </select>
+    </Campo>
+    <Campo rotulo="Município de residência" largura="meia"
+      dica={!mudouAqui && m ? textoDistancia(m) || undefined : undefined}>
+      <span className="campo-com-botao">
+        <select value={f.municipio_residencia || ''} disabled={dis || !mun.dados} onChange={(e) => set('municipio_residencia', e.target.value)}>
+          <option value="">{mun.dados ? '(não informado)' : 'carregando…'}</option>
+          {doEstado.map((x) => <option key={x.codigo} value={x.codigo}>{x.nome}</option>)}
+        </select>
+        {!dis && !f.municipio_residencia && String(f.endereco || '').trim().length > 5 &&
+          <Botao pequeno variante="fantasma" onClick={peloEndereco} title="Procura o nome do município no texto do endereço">Pelo endereço</Botao>}
+      </span>
+    </Campo>
+  </>;
 }
 
 // =====================================================================
@@ -345,7 +395,15 @@ function AfastamentosMilitar({ m, editavel, dom, onMudou }: { m: any; editavel: 
             </Campo>
             <Campo rotulo="CID" dica="Dado sensível (LGPD)"><input value={v.cid || ''} onChange={(e) => { set('cid', e.target.value.toUpperCase()); set('_saude', true); }} placeholder="M54.5" /></Campo>
           </>)}
-          {tipo?.exige_saude && !saude && <Aviso tom="info">Natureza e CID só podem ser registrados por usuários com permissão de saúde.</Aviso>}
+          {tipo?.exige_saude && !saude && <>
+            <Campo rotulo="Natureza">
+              <select value={v.natureza || ''} onChange={(e) => set('natureza', e.target.value)}>
+                <option value="">{v.id ? '(manter o registrado)' : '—'}</option><option value="FISICO">Físico</option><option value="MENTAL">Mental</option>
+              </select>
+            </Campo>
+            <Campo rotulo="CID" dica="Dado sensível (LGPD)"><input value={v.cid || ''} onChange={(e) => set('cid', e.target.value.toUpperCase())} placeholder={v.id ? '(manter o registrado)' : 'M54.5'} /></Campo>
+            <Aviso tom="info">Depois de salvos, natureza e CID só são consultados pela DGP (quem tem permissão de saúde). Para corrigir, informe de novo; em branco, mantém o que foi registrado.</Aviso>
+          </>}
           <Campo rotulo="Observação" largura="inteira" dica="Não registre diagnóstico ou CID aqui (LGPD)."><input value={v.observacao || ''} onChange={(e) => set('observacao', e.target.value)} /></Campo>
         </>;
       }}
@@ -356,7 +414,7 @@ function AfastamentosMilitar({ m, editavel, dom, onMudou }: { m: any; editavel: 
         if (aid) { const { error } = await supabase.from('afastamento').update(dados).eq('id', aid); if (error) throw error; }
         else { const { data, error } = await supabase.from('afastamento').insert(dados).select('id').single(); if (error) throw error; aid = data.id; }
         const tipo = dom.tiposAfast.find((t) => t.id === Number(v.tipo_id));
-        if (saude && v._saude) {
+        if ((saude && v._saude) || (!saude && tipo?.exige_saude && (v.natureza || String(v.cid || '').trim()))) {
           await rpc('salvar_dados_saude', { p_afastamento: aid, p_natureza: tipo?.exige_saude ? v.natureza || null : null, p_cid: tipo?.exige_saude ? v.cid || null : null });
         }
       }}
@@ -366,40 +424,62 @@ function AfastamentosMilitar({ m, editavel, dom, onMudou }: { m: any; editavel: 
 }
 
 function SituacoesMilitar({ m, editavel, onMudou }: { m: any; editavel: boolean; onMudou: () => void }) {
+  const { gestaoGlobal } = useAuth();
+  const toast = useToast();
   const [linhas, recarregar] = useLista('v_registro_funcional', m.id, 'criado_em');
+  const [recusar, setRecusar] = useState<string[] | null>(null);
   if (!linhas) return <Carregando />;
+  const atualizar = () => { recarregar(); onMudou(); invalidar('validacoes'); invalidar('pendencias'); };
+  const validar = async (id: string) => {
+    try { await rpc('registro_funcional_validar', { p_ids: [id], p_validar: true }); toast('Validada.'); atualizar(); } catch (e) { toast(msgErro(e), 'erro'); }
+  };
   return (
-    <CrudFilho titulo="Situação funcional" linhas={linhas} podeEditar={editavel} recarregar={() => { recarregar(); onMudou(); }}
-      descricao={<span className="nota">Readaptação, horário especial de trabalho, acumulação de cargo público e PCD. Deixe o término vazio se for por prazo indeterminado.</span>}
-      colunas={[
-        { id: 'tipo', titulo: 'Tipo', render: (r) => REGISTRO_TIPO[r.tipo] },
-        { id: 'detalhe', titulo: 'Detalhe' },
-        { id: 'data_inicio', titulo: 'Início', render: (r) => fmtData(r.data_inicio) },
-        { id: 'data_fim', titulo: 'Término', render: (r) => fmtData(r.data_fim) || 'indeterminado' },
-        { id: 'vigente', titulo: 'Vigente', render: (r) => (r.vigente ? <Badge tom="verde">sim</Badge> : <Badge>não</Badge>) },
-        { id: 'processo_sei', titulo: 'Processo SEI' },
-      ]}
-      novo={() => ({ tipo: 'READAPTACAO', detalhe: '', data_inicio: '', data_fim: '', processo_sei: '' })}
-      form={(v, set) => <>
-        <Campo rotulo="Tipo *">
-          <select value={v.tipo} onChange={(e) => set('tipo', e.target.value)}>
-            {Object.entries(REGISTRO_TIPO).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
-          </select>
-        </Campo>
-        <Campo rotulo={v.tipo === 'PCD' ? 'Tipo de deficiência' : v.tipo === 'ACUMULACAO_CARGO' ? 'Cargo acumulado' : 'Detalhe'} largura="meia">
-          <input value={v.detalhe || ''} onChange={(e) => set('detalhe', e.target.value)} />
-        </Campo>
-        <Campo rotulo="Início"><input type="date" value={v.data_inicio || ''} onChange={(e) => set('data_inicio', e.target.value)} /></Campo>
-        <Campo rotulo="Término"><input type="date" value={v.data_fim || ''} onChange={(e) => set('data_fim', e.target.value)} /></Campo>
-        <Campo rotulo="Processo SEI" largura="meia"><input value={v.processo_sei || ''} onChange={(e) => set('processo_sei', e.target.value)} /></Campo>
-      </>}
-      salvar={async (v) => {
-        const dados = { militar_id: m.id, tipo: v.tipo, detalhe: v.detalhe || null, data_inicio: v.data_inicio || null, data_fim: v.data_fim || null, processo_sei: v.processo_sei || null };
-        const { error } = v.id ? await supabase.from('registro_funcional').update(dados).eq('id', v.id) : await supabase.from('registro_funcional').insert(dados);
-        if (error) throw error;
-      }}
-      excluir={async (r) => { const { error } = await supabase.from('registro_funcional').delete().eq('id', r.id); if (error) throw error; }}
-    />
+    <>
+      <CrudFilho titulo="Situação funcional" linhas={linhas} podeEditar={editavel} recarregar={atualizar}
+        podeEditarLinha={(r: any) => gestaoGlobal || r.validacao !== 'VALIDADO'} motivoBloqueio="validada pela DGP"
+        descricao={<span className="nota">Readaptação, horário especial de trabalho, acumulação de cargo público e PCD. Deixe o término vazio se for por prazo indeterminado.
+          {!gestaoGlobal && editavel && <> A situação informada pela OME fica <strong>aguardando validação</strong> da DGP; informe o processo SEI. Depois de validada, só a DGP altera.</>}</span>}
+        colunas={[
+          { id: 'tipo', titulo: 'Tipo', render: (r) => REGISTRO_TIPO[r.tipo] },
+          { id: 'detalhe', titulo: 'Detalhe' },
+          { id: 'data_inicio', titulo: 'Início', render: (r) => fmtData(r.data_inicio) },
+          { id: 'data_fim', titulo: 'Término', render: (r) => fmtData(r.data_fim) || 'indeterminado' },
+          { id: 'vigente', titulo: 'Vigente', render: (r) => (r.vigente ? <Badge tom="verde">sim</Badge> : <Badge>não</Badge>) },
+          { id: 'processo_sei', titulo: 'Processo SEI' },
+          { id: 'validacao', titulo: 'Validação', render: (r: any) => <>
+            {badgeValidacao(r.validacao, r.motivo_recusa)}
+            {r.validacao === 'RECUSADO' && r.motivo_recusa && <div className="nota">Motivo: {r.motivo_recusa}</div>}
+            {gestaoGlobal && editavel && r.validacao === 'PENDENTE' && <span className="acoes-mini" onClick={(e) => e.stopPropagation()}>
+              <Botao pequeno onClick={() => validar(r.id)}>Validar</Botao><Botao pequeno variante="fantasma" onClick={() => setRecusar([r.id])}>Recusar</Botao></span>}
+          </> },
+        ]}
+        novo={() => ({ tipo: 'READAPTACAO', detalhe: '', data_inicio: '', data_fim: '', processo_sei: '' })}
+        form={(v, set) => <>
+          <Campo rotulo="Tipo *">
+            <select value={v.tipo} onChange={(e) => set('tipo', e.target.value)}>
+              {Object.entries(REGISTRO_TIPO).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+            </select>
+          </Campo>
+          <Campo rotulo={v.tipo === 'PCD' ? 'Tipo de deficiência' : v.tipo === 'ACUMULACAO_CARGO' ? 'Cargo acumulado' : 'Detalhe'} largura="meia"
+            dica={v.tipo === 'PCD' || v.tipo === 'READAPTACAO' ? 'Sem diagnóstico ou CID (LGPD)' : undefined}>
+            <input value={v.detalhe || ''} onChange={(e) => set('detalhe', e.target.value)} />
+          </Campo>
+          <Campo rotulo="Início"><input type="date" value={v.data_inicio || ''} onChange={(e) => set('data_inicio', e.target.value)} /></Campo>
+          <Campo rotulo="Término"><input type="date" value={v.data_fim || ''} onChange={(e) => set('data_fim', e.target.value)} /></Campo>
+          <Campo rotulo={gestaoGlobal ? 'Processo SEI' : 'Processo SEI *'} largura="meia"><input value={v.processo_sei || ''} onChange={(e) => set('processo_sei', e.target.value)} placeholder="3900000272.000000/2026-00" /></Campo>
+          {!gestaoGlobal && <Aviso tom="info">Ao salvar, a situação vai para a validação da DGP.{v.validacao === 'RECUSADO' ? ' Ela foi recusada: corrija o que o motivo indica.' : ''}</Aviso>}
+          {gestaoGlobal && v.validacao === 'PENDENTE' && <Aviso tom="info">Salvar não valida: use o botão Validar na lista.</Aviso>}
+        </>}
+        salvar={async (v) => {
+          if (!gestaoGlobal && !String(v.processo_sei || '').trim()) throw new Error('Informe o processo SEI: a DGP confere a situação por ele.');
+          const dados = { militar_id: m.id, tipo: v.tipo, detalhe: v.detalhe || null, data_inicio: v.data_inicio || null, data_fim: v.data_fim || null, processo_sei: v.processo_sei || null };
+          const { error } = v.id ? await supabase.from('registro_funcional').update(dados).eq('id', v.id) : await supabase.from('registro_funcional').insert(dados);
+          if (error) throw error;
+        }}
+        excluir={async (r) => { const { error } = await supabase.from('registro_funcional').delete().eq('id', r.id); if (error) throw error; }}
+      />
+      {recusar && <RecusarModal ids={recusar} onFechar={() => setRecusar(null)} onFeito={() => { setRecusar(null); atualizar(); }} />}
+    </>
   );
 }
 

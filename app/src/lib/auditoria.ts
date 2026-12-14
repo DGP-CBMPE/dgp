@@ -4,6 +4,7 @@ export const NOME_TABELA: Record<string, string> = {
   militar: 'Ficha', afastamento: 'Afastamento', afastamento_saude: 'Dados de saúde', registro_funcional: 'Situação funcional',
   punicao: 'Punição', formacao: 'Formação', militar_idioma: 'Idioma', movimentacao: 'Movimentação', perfil: 'Usuário',
   perfil_ome: 'Acesso a OME', entrega_mensal: 'Entrega mensal', ome: 'OME', secao: 'Seção', tipo_afastamento: 'Tipo de afastamento',
+  militar_info_adicional: 'Informação adicional', info_adicional_pergunta: 'Pergunta (informações adicionais)',
 };
 export const NOME_OPERACAO: Record<string, string> = { INSERT: 'Inclusão', UPDATE: 'Alteração', DELETE: 'Exclusão' };
 
@@ -16,6 +17,8 @@ const CAMPO: Record<string, string> = {
   detalhe: 'detalhe', natureza: 'natureza', cid: 'CID', ome_origem_id: 'OME origem', ome_destino_id: 'OME destino',
   secao_destino_id: 'seção destino', militar_nome: 'militar', militar_matricula: 'matrícula', militar_posto: 'posto',
   registrado_por: 'registrado por', papel: 'perfil', pode_ver_saude: 'acesso à saúde', ativo: 'ativo', deve_trocar_senha: 'troca de senha',
+  rg_militar: 'RG militar', pergunta_id: 'pergunta (código)', resposta: 'resposta', registro_funcional_id: 'situação ligada',
+  validacao: 'validação', motivo_recusa: 'motivo da recusa', informado_em: 'informada em', validado_em: 'validada em',
 };
 const rot = (k: string) => CAMPO[k] || k;
 const fmt = (v: any) => (v === null || v === undefined || v === '' ? '∅' : typeof v === 'object' ? JSON.stringify(v) : String(v));

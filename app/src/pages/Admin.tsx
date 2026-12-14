@@ -4,10 +4,12 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { recarregarDominios, useDominios } from '../lib/dominios';
 import { invalidar } from '../lib/consulta';
-import { PAPEL, fmtData, fmtDataHora, mascaraMatricula, msgErro, semAcento } from '../lib/util';
+import { PAPEL, fmtData, fmtDataHora, mascaraMatricula, msgErro, semAcento, CATEGORIA_DESLIG } from '../lib/util';
 import { Abas, Aviso, Badge, Botao, Campo, Cartao, Carregando, Modal, Tabela, useToast } from '../components/ui';
 import { mapaRegioes } from '../lib/regioes';
 import { MUNICIPIOS_PE, nomeMunicipio } from '../lib/municipios';
+import { PerguntasAdmin } from '../components/InfoAdicional';
+import { ValidacoesSituacoes } from '../components/Validacoes';
 
 export default function Admin() {
   const { admin, gestaoGlobal } = useAuth();
@@ -16,16 +18,20 @@ export default function Admin() {
   const abas = [
     ...(admin ? [{ id: 'usuarios', rotulo: 'Usuários e acessos' }] : []),
     { id: 'omes', rotulo: gestaoGlobal ? 'OMEs e seções' : 'Seções' },
+    { id: 'validacoes', rotulo: gestaoGlobal ? 'Validação de situações' : 'Situações informadas' },
+    ...(gestaoGlobal ? [{ id: 'info', rotulo: 'Informações adicionais' }] : []),
     ...(gestaoGlobal ? [{ id: 'estrutura', rotulo: 'Estrutura e regiões' }] : []),
     ...(gestaoGlobal ? [{ id: 'tabelas', rotulo: 'Tabelas' }, { id: 'acessos', rotulo: 'Acessos por OME' }] : []),
     ...(admin ? [{ id: 'termo', rotulo: 'Termo de uso' }] : []),
   ];
   return (
     <div className="pagina">
-      <div className="pagina-cab"><div><h1>{gestaoGlobal ? 'Administração' : 'Seções da OME'}</h1></div></div>
+      <div className="pagina-cab"><div><h1>{gestaoGlobal ? 'Administração' : 'Administração da OME'}</h1></div></div>
       {abas.length > 1 && <Abas abas={abas} ativa={aba} onChange={setAba} />}
       {aba === 'usuarios' && admin && <Usuarios />}
       {aba === 'omes' && <OmesSecoes />}
+      {aba === 'validacoes' && <ValidacoesSituacoes />}
+      {aba === 'info' && gestaoGlobal && <PerguntasAdmin />}
       {aba === 'estrutura' && gestaoGlobal && <Estrutura />}
       {aba === 'tabelas' && gestaoGlobal && <Tabelas />}
       {aba === 'acessos' && gestaoGlobal && <AcessosOme />}
@@ -408,7 +414,7 @@ function Tabelas() {
 function MotivosDesligamento() {
   const toast = useToast();
   const [lista, setLista] = useState<any[]>([]);
-  const [novo, setNovo] = useState({ nome: '', situacao: 'RESERVA' });
+  const [novo, setNovo] = useState({ nome: '', situacao: 'RESERVA', categoria: 'RESERVA' });
   const carregar = () => supabase.from('motivo_desligamento').select('*').order('ordem').then(({ data }) => setLista(data || []));
   useEffect(() => { carregar(); }, []);
   const salvar = async (m: any, mud: any) => {
@@ -419,10 +425,11 @@ function MotivosDesligamento() {
   return (
     <Cartao titulo="Motivos de desligamento">
       <table className="tabela compacta">
-        <thead><tr><th>Motivo</th><th>Situação final</th><th>Ativo</th></tr></thead>
+        <thead><tr><th>Motivo</th><th>Categoria</th><th>Situação final</th><th>Ativo</th></tr></thead>
         <tbody>{lista.map((m) => (
           <tr key={m.id}>
             <td><input defaultValue={m.nome} onBlur={(e) => e.target.value.trim() && e.target.value !== m.nome && salvar(m, { nome: e.target.value.trim() })} /></td>
+            <td>{m.categoria !== undefined && <select aria-label="Categoria" value={m.categoria} onChange={(e) => salvar(m, { categoria: e.target.value })}>{Object.entries(CATEGORIA_DESLIG).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}</td>
             <td><select value={m.situacao} onChange={(e) => salvar(m, { situacao: e.target.value })}>{Object.entries(SIT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></td>
             <td><input type="checkbox" checked={m.ativo} onChange={(e) => salvar(m, { ativo: e.target.checked })} /></td>
           </tr>
@@ -430,11 +437,12 @@ function MotivosDesligamento() {
       </table>
       <div className="linha-form">
         <input placeholder="Novo motivo" value={novo.nome} onChange={(e) => setNovo({ ...novo, nome: e.target.value })} />
+        <select aria-label="Categoria do novo motivo" value={novo.categoria} onChange={(e) => setNovo({ ...novo, categoria: e.target.value })}>{Object.entries(CATEGORIA_DESLIG).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         <select value={novo.situacao} onChange={(e) => setNovo({ ...novo, situacao: e.target.value })}>{Object.entries(SIT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         <Botao pequeno onClick={async () => {
           if (!novo.nome.trim()) return;
-          const { error } = await supabase.from('motivo_desligamento').insert({ nome: novo.nome.trim(), situacao: novo.situacao, ordem: 50 });
-          if (error) toast(msgErro(error), 'erro'); else { setNovo({ nome: '', situacao: 'RESERVA' }); carregar(); invalidar('motivos'); }
+          const { error } = await supabase.from('motivo_desligamento').insert({ nome: novo.nome.trim(), situacao: novo.situacao, categoria: novo.categoria, ordem: 95 });
+          if (error) toast(msgErro(error), 'erro'); else { setNovo({ nome: '', situacao: 'RESERVA', categoria: 'RESERVA' }); carregar(); invalidar('motivos'); }
         }}>Adicionar</Botao>
       </div>
     </Cartao>

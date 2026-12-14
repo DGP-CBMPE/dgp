@@ -14,7 +14,9 @@ import { Aviso, Badge, Botao, Campo, Carregando, Modal, Tabela, useToast } from 
 import Exportar from '../components/Exportar';
 
 export const situacaoHoje = (m: any) =>
-  m.situacao && m.situacao !== 'ATIVO'
+  m.situacao === 'A_CONFIRMAR'
+    ? <Badge tom="amarelo" title="Não consta no pecúlio; aguarda a DGP">Saída a confirmar</Badge>
+    : m.situacao && m.situacao !== 'ATIVO'
     ? <Badge tom="vermelho">{SITUACAO[m.situacao]}</Badge>
     : m.afastado_hoje
       ? <Badge tom="amarelo" title={m.afastamento_nome}>{m.afastamento_codigo} até {fmtData(m.afastamento_fim)}</Badge>
@@ -58,7 +60,7 @@ export default function Efetivo() {
   const p = (k: string, def = '') => params.get(k) ?? def;
   const f = {
     q: p('q'), posto: p('posto'), secao: p('secao'), atividade: p('atividade'), condicao: p('condicao'),
-    esc: p('esc'), area: p('area'), situacao: p('situacao', 'ATIVO'), quadro: p('quadro'), regiao: p('regiao'),
+    esc: p('esc'), area: p('area'), situacao: 'ATIVO', quadro: p('quadro'), regiao: p('regiao'), mora: p('mora'),
   };
   const set = (k: string, v: string) => {
     const n = new URLSearchParams(params);
@@ -93,8 +95,11 @@ export default function Efetivo() {
     (!f.esc || (f.esc === '-' ? !m.escolaridade : (m.escolaridade_ordem || 0) >= Number(f.esc))) &&
     (!area || semAcento(m.areas_formacao || '').includes(area)) &&
     (!f.quadro || (f.quadro === 'PRACA' ? !m.oficial : m.quadro_sigla === f.quadro)) &&
-    (!f.regiao || regioes.de(m.ome_id).rotulo === f.regiao),
-  ), [dados, b, f.posto, f.secao, f.atividade, f.esc, area, f.quadro, f.regiao, regioes]);
+    (!f.regiao || regioes.de(m.ome_id).rotulo === f.regiao) &&
+    (!f.mora || (f.mora === '-' ? !m.municipio_residencia : f.mora === 'mesmo' ? m.mesmo_municipio === true
+      : f.mora === 'outro' ? m.mesmo_municipio === false : f.mora === 'foraPE' ? !!m.residencia_uf && m.residencia_uf !== 'PE'
+      : f.mora.startsWith('km') ? (m.distancia_km ?? -1) > Number(f.mora.slice(2)) : true)),
+  ), [dados, b, f.posto, f.secao, f.atividade, f.esc, area, f.quadro, f.regiao, f.mora, regioes]);
   const filtrados = useMemo(() => baseFiltrada.filter(atalho.teste).sort(ordenarAntiguidade), [baseFiltrada, atalho]);
   const contagem = useMemo(() => Object.fromEntries(ATALHOS.map((a) => [a.id, baseFiltrada.filter(a.teste).length])), [baseFiltrada]);
   const resumo = useMemo(() => {
@@ -134,7 +139,7 @@ export default function Efetivo() {
 
   const filtroTexto = [atalho.id && atalho.rotulo, f.q && `busca "${f.q}"`, f.posto && dom?.postos.find((x) => String(x.id) === f.posto)?.sigla,
     f.quadro && (f.quadro === 'PRACA' ? 'praças' : f.quadro), f.regiao,
-    f.area && `área "${f.area}"`, f.situacao !== 'ATIVO' && (SITUACAO[f.situacao] || 'todas as situações')].filter(Boolean).join(' · ');
+    f.area && `área "${f.area}"`, f.mora && ({ mesmo: 'mora no município de trabalho', outro: 'mora em outro município', km50: 'mora a mais de 50 km', km100: 'mora a mais de 100 km', foraPE: 'mora fora de PE', '-': 'residência não informada' } as Record<string, string>)[f.mora], f.situacao !== 'ATIVO' && (SITUACAO[f.situacao] || 'todas as situações')].filter(Boolean).join(' · ');
   const secoes = escopo ? secoesDa(dom, escopo) : [];
   const ordemOme = (id: number) => String(dom?.omes.find((o) => o.id === id)?.ordem ?? 999).padStart(4, '0') + String(id).padStart(4, '0');
   const ordemSecao = (id: number | null) => (id ? dom?.secoes.find((s) => s.id === id)?.ordem ?? 999 : 9999);
@@ -252,10 +257,15 @@ export default function Efetivo() {
           </select>
         </Campo>
         <Campo rotulo="Área de formação"><input placeholder="ex.: engenharia" value={f.area} onChange={(e) => set('area', e.target.value)} /></Campo>
-        <Campo rotulo="Situação">
-          <select value={f.situacao} onChange={(e) => set('situacao', e.target.value)}>
+        <Campo rotulo="Residência" dica="Município de residência × município de trabalho (seção ou sede da OME)">
+          <select value={f.mora} onChange={(e) => set('mora', e.target.value)}>
             <option value="">Todas</option>
-            {Object.entries(SITUACAO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            <option value="mesmo">Mora no município de trabalho</option>
+            <option value="outro">Mora em outro município</option>
+            <option value="km50">Mora a mais de 50 km</option>
+            <option value="km100">Mora a mais de 100 km</option>
+            <option value="foraPE">Mora fora de PE</option>
+            <option value="-">(não informada)</option>
           </select>
         </Campo>
         {params.toString() && <button className="link" onClick={() => { setBusca(''); setParams(new URLSearchParams(), { replace: true }); }}>limpar filtros</button>}

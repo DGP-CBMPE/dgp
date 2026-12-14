@@ -53,8 +53,14 @@ a função confere a permissão, grava militar e movimentação juntos e a audit
 - As funções `e_admin()`, `e_gestao_global()`, `minhas_omes()`, `pode_editar_ome()` e `pode_ver_saude()`
   alimentam as políticas de RLS. Elas são o único lugar onde a regra de acesso está escrita.
 - "Pode ver saúde" é permissão à parte; cada leitura de dado de saúde fica em `acesso_sensivel`.
-- Desde a 1.4.1, movimentações, férias, desligamentos, situações funcionais e comportamento são
-  só consulta para as OMEs; a DGP altera.
+- Desde a 1.4.1, movimentações, férias, desligamentos e comportamento são só consulta para as OMEs;
+  a DGP altera. Situações funcionais (1.8): a OME informa e a DGP valida (gatilho
+  `trg_registro_funcional_validacao` + função `registro_funcional_validar`).
+- Natureza e CID (1.8): a OME grava por `salvar_dados_saude` mas não lê; ler exige "pode ver saúde".
+- Informações adicionais (1.8): `pode_responder_info()` decide quem responde; pergunta restrita só
+  aparece para ADMIN e DGP (inclusive na auditoria).
+- Desligamentos (1.9): a DGP registra e corrige; quem some do pecúlio fica em `A_CONFIRMAR` (fora da
+  contagem) até a DGP decidir; a OME só informa, por `saida_informar`.
 - Termo de uso: todo usuário aceita a versão vigente antes de entrar.
 
 ## Interface

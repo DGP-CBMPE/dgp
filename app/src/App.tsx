@@ -17,6 +17,8 @@ const Relatorios = lazy(() => import('./pages/Relatorios'));
 const Entregas = lazy(() => import('./pages/Entregas'));
 const Movimentacoes = lazy(() => import('./pages/Movimentacoes'));
 const Desligamentos = lazy(() => import('./pages/Desligamentos'));
+const Desligados = lazy(() => import('./pages/Desligados'));
+const Saidas = lazy(() => import('./pages/Saidas'));
 const Admin = lazy(() => import('./pages/Admin'));
 const Auditoria = lazy(() => import('./pages/Auditoria'));
 const Referencias = lazy(() => import('./pages/Referencias'));
@@ -66,6 +68,8 @@ function Rotas() {
         <Route index element={<Dashboard />} />
         <Route path="efetivo" element={T(<Efetivo />)} />
         <Route path="militar/:id" element={T(<Militar />)} />
+        <Route path="desligados" element={T(<Desligados />)} />
+        <Route path="saidas" element={T(<Saidas />)} />
         {podeEditarAlguma && <Route path="conferencia" element={T(<Conferencia />)} />}
         <Route path="afastamentos" element={T(<Afastamentos />)} />
         <Route path="qod" element={T(<Qod />)} />

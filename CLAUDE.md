@@ -29,7 +29,7 @@ npm run build      # tsc --noEmit + vite build — tem que passar antes de qualq
 ```
 
 Banco: cada versão é um arquivo em `supabase/migrations/` que roda numa transação.
-Ordem atual: `estrutura` → `seguranca` → `views_funcoes` → `dominios` → `fase1` (1.1) → 1.2 → 1.3 → 1.4 → 1.4.1 → 1.5 → 1.6 → 1.7.
+Ordem atual: `estrutura` → `seguranca` → `views_funcoes` → `dominios` → `fase1` (1.1) → 1.2 → 1.3 → 1.4 → 1.4.1 → 1.5 → 1.6 → 1.7 → 1.8 → 1.8.1 → 1.9.
 Para conferir a versão aplicada: `select versao from versao_sistema order by 1;`
 
 ## Mapa do código
@@ -82,7 +82,7 @@ docs/                  arquitetura, banco, processo, decisões
 ## Como testar
 
 - `npm run build` (tipos + build).
-- SQL: aplicar todas as migrações num Postgres limpo, carregar dados fictícios e rodar os testes de `tests/sql/`.
+- SQL: aplicar todas as migrações num Postgres limpo, carregar dados fictícios e rodar os testes de `tests/sql/` (`bash tests/sql/rodar.sh`; ver `tests/sql/README.md`).
 - Navegador: Playwright contra o build local e uma API de teste (`tests/e2e/`), perfis DGP, gestor e leitor.
 - Dados de teste são **sempre fictícios** (matrículas com dígito verificador válido, nomes inventados).
 

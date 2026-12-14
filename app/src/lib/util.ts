@@ -143,6 +143,12 @@ export async function exportarPdf<T>(arquivo: string, titulo: string, subtitulo:
 export const ATIVIDADE: Record<string, string> = { OPERACIONAL: 'Operacional', ADMINISTRATIVO: 'Administrativo' };
 export const SITUACAO: Record<string, string> = {
   ATIVO: 'Ativo', RESERVA: 'Reserva', REFORMA: 'Reforma', FALECIDO: 'Falecido', EXCLUIDO: 'Excluído', OUTRO: 'Outro',
+  A_CONFIRMAR: 'Saída a confirmar',
+};
+/** categoria do motivo de desligamento (1.9) */
+export const CATEGORIA_DESLIG: Record<string, string> = {
+  RESERVA: 'Reserva remunerada', REFORMA: 'Reforma', A_PEDIDO: 'A pedido', EX_OFFICIO: 'Ex officio',
+  DISCIPLINAR: 'Disciplinar', FALECIMENTO: 'Falecimento', OUTRO: 'Outros',
 };
 export const REGISTRO_TIPO: Record<string, string> = {
   READAPTACAO: 'Readaptação', HORARIO_ESPECIAL: 'Horário especial', ACUMULACAO_CARGO: 'Acumulação de cargo', PCD: 'PCD',

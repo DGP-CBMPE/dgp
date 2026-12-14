@@ -75,6 +75,7 @@ export const COLS_PLANILHA = [
   { chave: 'telefone1', titulo: 'Telefone (WhatsApp)', largura: 17, edita: true },
   { chave: 'telefone2', titulo: 'Telefone 2', largura: 16, edita: true },
   { chave: 'endereco', titulo: 'Endereço', largura: 45, edita: true },
+  { chave: 'residencia', titulo: 'Município de residência (Cidade/UF)', largura: 26, edita: true },
   { chave: 'ano_ingresso', titulo: 'Ano de ingresso', largura: 10, edita: false },   // almanaque: só a DGP
   { chave: 'nova_formacao_nivel', titulo: 'NOVA formação — nível', largura: 20, edita: true },
   { chave: 'nova_formacao_area', titulo: 'NOVA formação — área/curso', largura: 26, edita: true },
@@ -102,8 +103,9 @@ export async function gerarPlanilhaOme(d: DadosPlanilha) {
     '2. Seção, Atividade e Nova formação — nível têm lista: clique na célula e escolha a opção.',
     '3. Para registrar uma nova formação do militar, preencha "NOVA formação — nível" e "área/curso". As formações já cadastradas não aparecem aqui e não são apagadas.',
     '4. Para lançar afastamentos, use a aba "Afastamentos novos": uma linha por afastamento (matrícula, tipo, início, dias, processo SEI).',
-    '5. Não inclua nem apague linhas de militares. Inclusões, transferências e desligamentos continuam pelo sistema.',
-    '6. Salve e envie o arquivo em Conferência mensal > Enviar planilha. O sistema mostra TODAS as mudanças antes de gravar.',
+    '5. Município de residência: escreva a cidade e a sigla do estado, por exemplo "Recife/PE" ou "Maceió/AL" (sem a sigla, vale Pernambuco).',
+    '6. Não inclua nem apague linhas de militares. Inclusões, transferências e desligamentos continuam pelo sistema.',
+    '7. Salve e envie o arquivo em Conferência mensal > Enviar planilha. O sistema mostra TODAS as mudanças antes de gravar.',
     '',
     'Dados de saúde (natureza/CID) NÃO devem ser informados nesta planilha.',
   ];
@@ -157,7 +159,7 @@ export async function gerarPlanilhaOme(d: DadosPlanilha) {
     wa.getCell(i, 4).dataValidation = { type: 'whole', allowBlank: true, operator: 'between', formulae: [1, 3650], showErrorMessage: true, error: 'Dias entre 1 e 3650.' };
   }
   wb.views = [{ x: 0, y: 0, width: 10000, height: 20000, firstSheet: 0, activeTab: 1, visibility: 'visible' }];
-  registrarExportacao('Planilha da OME', `planilha_${d.ome}`, 'xlsx', d.militares.length, ['Telefone', 'E-mail', 'Endereço'], true);
+  registrarExportacao('Planilha da OME', `planilha_${d.ome}`, 'xlsx', d.militares.length, ['Telefone', 'E-mail', 'Endereço', 'Município de residência'], true);
   baixar(await wb.xlsx.writeBuffer(), `planilha_${d.ome.replace(/[^\w]+/g, '')}_${d.competencia.replace('/', '-')}.xlsx`);
 }
 
@@ -424,6 +426,7 @@ const COLUNAS_PECULIO: { campo: string; rotulo: string; titulos: RegExp }[] = [
   { campo: 'nome', rotulo: 'Nome', titulos: /^nome$|^nomecompleto$/ },
   { campo: 'nome_guerra', rotulo: 'Nome de guerra', titulos: /^nomedeguerra$|^guerra$|^nomeguerra$/ },
   { campo: 'numero_funcional', rotulo: 'Nº funcional', titulos: /^(n|no|num|numero)?funcional$|^numerofuncional$|^matriculafuncional$/ },
+  { campo: 'rg_militar', rotulo: 'RG militar', titulos: /^(n|no|num|numero)?rg(militar|bm|mil)?$|^identidade(militar)?$|^(n|no)?identidade$/ },
   { campo: 'sexo', rotulo: 'Sexo', titulos: /^sexo$/ },
   { campo: 'orgao_cessao', rotulo: 'Órgão (cessão)', titulos: /^orgao$|^orgaocessao$|^orgaodecessao$|^cedidoa$|^cessao$/ },
   { campo: 'ordem_antiguidade', rotulo: 'Antiguidade', titulos: /^(n|no|num|numero)?(de)?antiguidade$|^antig$|^ordemantiguidade$|^ordemdeantiguidade$/ },
@@ -433,7 +436,7 @@ const COLUNAS_PECULIO: { campo: string; rotulo: string; titulos: RegExp }[] = [
   { campo: 'data_promocao', rotulo: 'Última promoção', titulos: /^(data|dt)?(da)?(ultima)?promocao$/ },
 ];
 export type LinhaPeculio = { linha: number; matricula: string; posto: string; quadro: string | null; ome: string; nome: string | null;
-  nome_guerra: string | null; numero_funcional: string | null; sexo: string | null; orgao_cessao: string | null;
+  nome_guerra: string | null; numero_funcional: string | null; rg_militar: string | null; sexo: string | null; orgao_cessao: string | null;
   ordem_antiguidade: number | null; ano_ingresso: number | null; data_nascimento: string | null; data_ingresso: string | null; data_promocao: string | null };
 
 /** Lê a planilha do pecúlio: acha a aba e a linha de títulos pela coluna Matrícula; devolve as colunas reconhecidas. */
@@ -480,7 +483,7 @@ export async function lerPlanilhaPeculio(arquivo: File) {
     linhas.push({
       linha: r, matricula: normMatricula(mat), posto: partes.filter((p) => !/^(QOC|QOA|QOS|QOE|QOM)$/i.test(p)).join(' '), quadro,
       ome: txt(row, 'ome') || '', nome: txt(row, 'nome'), nome_guerra: txt(row, 'nome_guerra'),
-      numero_funcional: txt(row, 'numero_funcional'), sexo: (txt(row, 'sexo') || '').slice(0, 1).toUpperCase() || null,
+      numero_funcional: txt(row, 'numero_funcional'), rg_militar: txt(row, 'rg_militar'), sexo: (txt(row, 'sexo') || '').slice(0, 1).toUpperCase() || null,
       orgao_cessao: txt(row, 'orgao_cessao'), ordem_antiguidade: num(row, 'ordem_antiguidade'), ano_ingresso: num(row, 'ano_ingresso'),
       data_nascimento: 'data_nascimento' in mapa ? dataCelula(cel(row, 'data_nascimento')) : null,
       data_ingresso: 'data_ingresso' in mapa ? dataCelula(cel(row, 'data_ingresso')) : null,

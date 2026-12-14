@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { invalidar, useConsulta } from '../lib/consulta';
@@ -10,7 +10,15 @@ import Exportar from '../components/Exportar';
 
 const TOM: Record<string, any> = { PENDENTE: 'amarelo', ATENDIDA: 'verde', DEVOLVIDA: 'vermelho', CANCELADA: 'neutro' };
 
+/** a lista de desligados foi para Efetivo > Desligados (1.9); aqui ficam só os pedidos antigos das OMEs */
 export default function Desligamentos() {
+  const [params] = useSearchParams();
+  const a = params.get('aba');
+  if (a !== 'pedidos' && a !== 'correcoes') return <Navigate to="/desligados" replace />;
+  return <PedidosAntigos />;
+}
+
+function PedidosAntigos() {
   const { gestaoGlobal, podeEditarAlguma, escopo } = useAuth();
   const nav = useNavigate();
   const toast = useToast();
@@ -43,7 +51,7 @@ export default function Desligamentos() {
   return (
     <div className="pagina">
       <div className="pagina-cab">
-        <div><h1>Desligamentos</h1><p className="sub">Saídas do efetivo ativo (reserva, reforma, falecimento, exoneração…). Registro exclusivo da DGP; as OMEs consultam.</p></div>
+        <div><h1>Pedidos antigos das OMEs</h1><p className="sub">Pedidos de desligamento e de correção feitos antes da versão 1.4.1. A lista de desligados está em Efetivo &gt; Desligados.</p></div>
         <div className="acoes">
           {gestaoGlobal && <Botao variante="primario" onClick={() => setNovo(true)}>Registrar desligamento</Botao>}
         </div>
@@ -52,7 +60,6 @@ export default function Desligamentos() {
         // pedidos das OMEs foram desativados na 1.4.1; a DGP ainda vê e decide os que ficaram pendentes
         ...(gestaoGlobal && (deslig.length > 0 || aba === 'pedidos') ? [{ id: 'pedidos', rotulo: <>Pedidos antigos das OMEs {pend > 0 && <Badge tom="amarelo">{pend}</Badge>}</> }] : []),
         ...(gestaoGlobal && (correcoes.length > 0 || aba === 'correcoes') ? [{ id: 'correcoes', rotulo: <>Correções pedidas {corr > 0 && <Badge tom="amarelo">{corr}</Badge>}</> }] : []),
-        { id: 'desligados', rotulo: 'Desligados no período' },
       ]} />
 
       {aba === 'pedidos' && gestaoGlobal && (pedidos.erro ? <Aviso tom="erro">{pedidos.erro}</Aviso> : !pedidos.dados ? <Carregando /> : (
