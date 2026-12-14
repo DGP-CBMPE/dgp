@@ -30,12 +30,14 @@ CLAUDE.md              instruções para quem desenvolve (pessoa ou Claude Code)
 CHANGELOG.md           o que mudou em cada versão, em uma tela
 docs/                  ARQUITETURA, BANCO, PROCESSO (fluxo de desenvolvimento) e DECISOES
 netlify.toml           configuração de publicação no Netlify
-supabase/migrations/   uma migração por versão: 4 da 1.0, fase1 (1.1), 1.2, 1.3, 1.4, 1.4.1, 1.5, 1.6 e 1.7
-supabase/reverter_*.sql desfaz a versão correspondente (fase1, 1.2, 1.3, 1.4, 1.4.1, 1.5, 1.6, 1.7) sem apagar dados
+supabase/migrations/   uma migração por versão: 4 da 1.0, fase1 (1.1), 1.2, 1.3, 1.4, 1.4.1, 1.5, 1.6, 1.7, 1.8, 1.8.1 e 1.9
+supabase/reverter_*.sql desfaz a versão correspondente (fase1, 1.2, 1.3, 1.4, 1.4.1, 1.5, 1.6, 1.7, 1.8, 1.8.1, 1.9)
+tests/sql/             testes de SQL em banco local descartável, com dados fictícios (rodar.sh)
 supabase/functions/    admin-usuarios: cria usuários e redefine senhas (só ADMIN)
 scripts/backup.bat     backup do banco com pg_dump (Windows)
 importacao/            importar_planilha.py: converte a planilha atual em carga para o banco
                        recarga_1_4.py + almanaque.py: recarga da base (pecúlio + almanaque + planilha), versão 1.4
+                       atualizar_da_planilha.py: atualiza, sem apagar, as OMEs em adesão a partir da planilha
 app/                   interface web (React + Vite + supabase-js)
 .claude/settings.json  permissões do Claude Code no projeto (bloqueia leitura de planilhas, CSV, PDF e .env)
 ```
@@ -365,6 +367,8 @@ Script: `supabase/migrations/20261222000000_versao_1_4.sql`. Exige a 1.3, roda n
 
 **Recarga da base (uma vez, antes do uso oficial):** `importacao/recarga_1_4.py PECULIO.xlsx PLANILHA.xlsx ALM_OF.txt ALM_SGT.txt ALM_CBSD.txt saida/` (almanaques convertidos com `pdftotext -layout`). Gera `recarga_1_4_parte1.sql`, `recarga_1_4_parte2.sql` e `relatorio_recarga_1_4.xlsx`, **que contêm dados pessoais e não vão para o repositório**. A parte 1 exige confirmação explícita (troca de NAO por SIM), apaga os militares e o que depende deles (afastamentos, férias, punições, movimentações, conferências, solicitações, entregas e fechamentos de teste) e recarrega; mantém usuários, OMEs, seções, regiões, QOD, servidores civis e configurações. Depois, reimportar o PAF pela tela de Férias.
 
+**Atualização pela planilha (adesão das OMEs, sem apagar):** `importacao/atualizar_da_planilha.py PLANILHA.xlsx saida/ [SIGLAS EXCLUÍDAS]` (sem siglas, exclui as OMEs do piloto: DLog, AECI, DGO, 4ºGB, GBMar, DGP). Gera `atualizacao_planilha.sql` e `relatorio_planilha.xlsx`, **com dados pessoais, fora do repositório**. O SQL roda primeiro em modo PREVIA (não grava; lista o que mudaria) e depois em APLICAR. Não muda OME, posto, nome nem antiguidade; preenche ou substitui seção, atividade, e-mail, telefones e endereço quando a planilha tem valor, sem sobrescrever campo alterado por usuário na tela (auditoria); só inclui afastamentos (exceto férias), situações funcionais, formação, idiomas e punições que ainda não existem. Rodar de novo não duplica nada.
+
 **Reverter:** `supabase/reverter_1_4.sql` (remove o cálculo e devolve as regras de cadastro da 1.3; todos os dados ficam guardados e a 1.4 pode ser reaplicada).
 
 **Testes da 1.4:** aplicada, revertida e reaplicada sobre a base da 1.3; 18 casos do motor de comportamento (classes, janelas, cancelamento, sanções menores, tempo de serviço) e regras de acesso (OME só registra nas próprias praças, leitor não registra, oficial recusado, só a DGP altera os dados oficiais, só o administrador altera os parâmetros, anônimo bloqueado); a visão em conjunto confere com o cálculo individual nas 2.277 praças; recarga real (2.651 militares) com as duas partes e as travas de confirmação e de repetição; 72 verificações no navegador (ficha, comportamento, publicação em lote, importação das planilhas, consultas prontas, importação do PAF 2026, leitura dos três almanaques conferindo com a recarga, gestor, leitor, administrador, celular, todas as telas), sem erros de console, com a CSP ativa.
@@ -450,3 +454,58 @@ Script: `supabase/migrations/20261226000000_versao_1_7.sql`. Exige a 1.6, roda n
 **Reverter:** `supabase/reverter_1_7.sql` devolve as funções exatamente como na 1.6 (conferido por comparação), remove as funções novas e a permissão. As atualizações já feitas pelo pecúlio ficam; reprogramações EXCEPCIONAL passam a constar como INTERRUPCAO.
 
 **Testes da 1.7:** comparação e gravação do pecúlio (transferência com movimentação, mudança de posto zerando antiguidade, antiguidade nova, inclusão, matrícula inválida, repetida, OME desconhecida, fora do pecúlio, desligado no sistema), recusa sem permissão e para gestor com a marca; inclusão e homologação sem publicação e publicação informada depois; reprogramação excepcional de férias em curso com o afastamento ajustado; acúmulo como alerta na inclusão e bloqueio na proposta e depois do 2º ano; aniversariantes por perfil; travas de versão, reversão idêntica à 1.6 e reaplicação; 33 verificações no navegador (painel, importação completa do pecúlio pela tela, administração, férias), sem erros de console.
+
+## 18. Versão 1.8 (informações adicionais, situação funcional pela OME, RG militar)
+
+Script: `supabase/migrations/20261228000000_versao_1_8.sql`. Exige a 1.7, roda numa transação, se recusa a rodar duas vezes e não apaga dados.
+
+| Assunto | O que muda |
+|---|---|
+| Informações adicionais | Nova aba na ficha com perguntas Sim / Não / Não informado. A DGP mantém a lista em Administração > Informações adicionais (pergunta, finalidade, quem responde, ativa, ordem); pergunta nova não exige versão nova. Vêm cadastradas: voluntário para o PJES, contribuinte do DAS, cadastrado no SISMEPE (respondidas pela OME) e dependente com deficiência ou que necessita de cuidados (restrita) |
+| Pergunta restrita | Só a DGP vê e responde, inclusive no histórico de alterações (RLS). Na resposta "Sim", a DGP pode informar o processo SEI e ligar a um horário especial do militar (`vincula_situacao`). Sem diagnóstico |
+| Consultas | Cada pergunta vira um campo do assunto Militares (grupo Informações adicionais), com "(não informado)" para quem não tem resposta |
+| Situação funcional | A OME volta a incluir, editar e excluir readaptação, horário especial, acumulação e PCD, com processo SEI obrigatório na tela. O registro fica PENDENTE ("aguardando DGP"); a DGP valida ou recusa com motivo (ficha ou Administração > Validação de situações, também em lote). Recusada não conta como vigente; a OME corrige (volta a pendente) ou exclui. Validada só a DGP altera. Lançada pela DGP já nasce validada. Sino: a DGP vê as pendentes, a OME as recusadas |
+| Natureza e CID | Nos afastamentos de saúde (LTS, RTS, laudo), a OME registra natureza e CID; depois de salvos, só quem tem permissão de saúde consulta. Campo em branco mantém o registrado. Cada gravação fica em `acesso_sensivel` |
+| RG militar | Campo `rg_militar` no cadastro (único, formato `0-9 A-Z . / -`), mantido pela DGP. A importação do pecúlio reconhece a coluna RG (ou "RG militar", "Identidade") e compara; RG repetido na planilha, já usado por outro militar ou fora do formato não é proposto e aparece em "Problemas de leitura" |
+| Busca | Ctrl+K encontra servidores civis (abre os dados e as férias do servidor) e militares pelo RG |
+| Base | Índices em 11 chaves estrangeiras usadas em consultas e exclusões; 2 índices redundantes removidos (achado 10 do raio-x). Testes de SQL no repositório (`tests/sql`) |
+
+**Reverter:** `supabase/reverter_1_8.sql` devolve funções e views exatamente como na 1.7 (conferido por comparação), apaga perguntas e respostas e o RG, e volta as situações funcionais a só DGP. As recusadas voltam a contar como vigentes: revise-as antes de reverter. O `reverter_1_7.sql` se recusa a rodar com a 1.8 aplicada.
+
+**Testes da 1.8:** `tests/sql/teste_1_8.sql` (35 verificações e 17 recusas esperadas: RG, pecúlio com RG e conflitos, respostas por perfil, restrita invisível à OME também no histórico, vínculo com horário especial, validação e recusa, natureza/CID pela OME sem consulta, busca de civis por OME); reversão idêntica à 1.7 e reaplicação; 42 verificações no navegador (gestor, DGP e leitor), sem erros de console; suítes da 1.6 e da 1.7 repetidas.
+
+## 19. Versão 1.8.1 (município e estado de residência)
+
+Script: `supabase/migrations/20261229000000_versao_1_8_1.sql`. Exige a 1.8, roda numa transação, se recusa a rodar duas vezes e não apaga dados.
+
+| Assunto | O que muda |
+|---|---|
+| Municípios | A lista `municipio` passa a ter todos os municípios do Brasil (IBGE, com coordenadas) e a tabela `uf` (27 estados). Os de PE continuam com os mesmos códigos |
+| Residência | Campo `militar.municipio_residencia`, separado do endereço. O estado vem do município (uma fonte só). Na ficha: Estado, Município e o botão "Pelo endereço", que sugere o município a partir do texto do endereço |
+| Preenchimento inicial | A migração lê o endereço já cadastrado e preenche o município quando o reconhece (na planilha atual, cerca de 93% dos endereços). Os demais ficam para a OME, na pendência "Município de residência" |
+| Distância | `distancia_km(a, b)` em linha reta entre os municípios de residência e de trabalho (o da seção, se houver, senão o da OME). Em `v_militar`: `residencia_municipio`, `residencia_uf`, `distancia_km`, `mesmo_municipio` |
+| Efetivo | Filtro "Onde mora": no município de trabalho, em outro, a mais de 50 km, a mais de 100 km, fora de PE, não informado. Colunas na exportação |
+| Consultas | Campos Município de residência, UF de residência, Mora no município de trabalho, Distância (km) e Faixa de distância |
+| Regiões e mapa | Alternância "onde trabalha" / "onde mora", com contagem de quem mora fora de PE |
+| Conferência mensal | Coluna "Município de residência (Cidade/UF)" na planilha da OME; município desconhecido é apontado como erro |
+| Completude | O endereço só conta como preenchido com o município |
+
+**Reverter:** `supabase/reverter_1_8_1.sql` devolve `v_militar` e `aplicar_lote` como na 1.8, apaga a coluna, as funções, os municípios fora de PE e a tabela `uf`. O `reverter_1_8.sql` se recusa a rodar com a 1.8.1 aplicada.
+
+**Testes da 1.8.1:** `tests/sql/teste_1_8_1.sql` (19 verificações: municípios e UFs, leitura do endereço com CEP, sigla e nomes compostos, distância, colunas da view, completude e pendência, permissão da OME, lote da conferência); reversão idêntica à 1.8 e reaplicação; 17 verificações no navegador; suíte da 1.8 repetida (42/42).
+
+## 20. Versão 1.9 (desligados e saídas a confirmar)
+
+Script: `supabase/migrations/20261230000000_versao_1_9.sql`. Exige a 1.8.1, roda numa transação, se recusa a rodar duas vezes e não apaga dados.
+
+| Assunto | O que muda |
+|---|---|
+| Efetivo > Desligados | Lista de quem saiu do serviço ativo, com totais por categoria (reserva, reforma, a pedido, ex officio, disciplinar, falecimento, outros), período (ano, 12 meses, tudo), motivo, posto, quadro e exportação. A OME vê quem saiu dela; a DGP registra o desligamento ali ou na ficha. Substitui Movimentações > Desligamentos (o endereço antigo leva para cá; os pedidos antigos das OMEs seguem acessíveis pelo sino) |
+| Motivos | Alinhados à Lei 6.783/1974 (desligamento ou exclusão do serviço ativo), cada um com `categoria`: reserva remunerada a pedido e ex officio, reforma, demissão e licenciamento a pedido e ex officio, anulação de inclusão, exclusão a bem da disciplina, perda do posto e da patente, deserção, falecimento, extravio e outro. Os genéricos da 1.1 (Exoneração, Demissão, Licenciamento) ficam só para o histórico. A categoria é editável em Administração > Tabelas |
+| Saídas a confirmar | Na importação do pecúlio completo, quem não consta vira situação `A_CONFIRMAR`: sai na hora da contagem do efetivo (e da conferência), sem cancelar férias nem afastamentos. A OME é avisada pelo sino e informa o que houve (saiu: motivo, data, SEI; ou continua em serviço). A DGP confirma (o desligamento abre preenchido com o que a OME informou) ou "Mantém ativo" com o motivo. Quem reaparecer no pecúlio seguinte volta sozinho. Planilha parcial não registra ausências (aviso na tela e trava no banco acima de 10% do efetivo) e a DGP pode desmarcar o registro na confirmação |
+| Ficha | Faixa no topo com a saída a confirmar (e as ações) ou com o desligamento (data, motivo, categoria, anos de serviço, publicação, SEI, quem registrou). "Corrigir desligamento" (DGP) muda motivo, data, publicação e SEI e a movimentação correspondente, sem reincluir. Reincluir não vale para quem está ativo ou com saída a confirmar |
+| Informações adicionais | Pergunta pode valer para um só sexo (campo "Aplica-se a"); vem cadastrada "É militar lactante?" (só feminino, respondida pela OME, ligável a horário especial). Nas Consultas, quem não se enquadra aparece como "Não se aplica" |
+
+**Reverter:** `supabase/reverter_1_9.sql` devolve funções e a lista de desligados como na 1.8.1 (conferido por comparação), volta a ATIVO quem estava com saída a confirmar, apaga a fila, a pergunta da lactante (com as respostas) e a coluna de sexo. Desligamentos registrados continuam; motivos novos já usados ficam. O valor `A_CONFIRMAR` permanece no tipo do banco, sem uso. O `reverter_1_8_1.sql` se recusa a rodar com a 1.9 aplicada.
+
+**Testes da 1.9:** `tests/sql/teste_1_9.sql` (28 verificações e 12 recusas esperadas: motivos e categorias, ausências e trava de planilha parcial, sino da OME e da DGP, informação só da própria OME, confirmação, manter ativo, retorno pelo pecúlio, correção, visibilidade por OME, lactante só para o sexo feminino); reversão idêntica à 1.8.1 e reaplicação; 39 verificações no navegador (importação do pecúlio pela tela, OME informando, DGP decidindo, retorno, desligados, correção, lactante), sem erros de console; suítes da 1.6, 1.7, 1.8 e 1.8.1 repetidas.

@@ -40,13 +40,18 @@ end $$;
 
 create or replace function pg_temp.trocar_view(p_view text, p_de text, p_para text) returns void
 language plpgsql as $$
-declare d text;
+declare d text; re text;
 begin
   d := pg_get_viewdef(p_view::regclass);
-  if position(p_de in d) = 0 then
-    raise exception 'View %: trecho esperado não encontrado. Nada foi alterado.', p_view;
+  -- tolerante a espaços e quebras de linha (o texto da view varia com a versão do PostgreSQL)
+  re := regexp_replace(p_de, '([.^$*+?()\[\]{}|\\])', '\\\1', 'g');
+  re := regexp_replace(re, '\s+', '\\s+', 'g');
+  if d !~ re then
+    raise exception 'View %: trecho esperado não encontrado (começa com "%"). Nada foi alterado. Envie o resultado de: select pg_get_viewdef(''%'');',
+      p_view, left(regexp_replace(p_de, '\s+', ' ', 'g'), 50), p_view;
   end if;
-  execute format('create or replace view %s with (security_invoker = on) as %s', p_view, replace(d, p_de, p_para));
+  execute format('create or replace view %s with (security_invoker = on) as %s', p_view,
+                 regexp_replace(d, re, replace(p_para, '\', '\\'), 'g'));
 end $$;
 
 -- =====================================================================
