@@ -26,9 +26,10 @@ export default function Regioes() {
   const [selRegiao, setSelRegiao] = useState<string | null>(null);
   const [medida, setMedida] = useState<(typeof MEDIDAS)[number]['id']>('existente');
   const [mun, setMun] = useState<number | null>(null);
+  const [onde, setOnde] = useState<'trabalho' | 'residencia'>('trabalho');
 
   const mil = useConsulta('regioes:mil', () => buscarTodos(() => supabase.from('v_militar')
-    .select('id,ome_id,secao_id,atividade,afastado_hoje,afastamento_codigo').eq('situacao', 'ATIVO').order('id')), 120_000);
+    .select('id,ome_id,secao_id,atividade,afastado_hoje,afastamento_codigo,municipio_residencia').eq('situacao', 'ATIVO').order('id')), 120_000);
   const qod = useConsulta('regioes:qod', async () => {
     const { data: u } = await supabase.from('qod').select('competencia').order('competencia', { ascending: false }).limit(1);
     const comp = u?.[0]?.competencia;
@@ -41,7 +42,7 @@ export default function Regioes() {
   const calc = useMemo(() => {
     if (!dom || !mil.dados) return null;
     const porRegiao = new Map<string, Num>(), porOme = new Map<number, Num>(), porMun = new Map<number, { ex: number; disp: number; af: number; fe: number }>();
-    let semMun = 0;
+    let semMun = 0, foraPE = 0;
     const reg = (k: string) => { let x = porRegiao.get(k); if (!x) { x = novo(); porRegiao.set(k, x); } return x; };
     const ome = (k: number) => { let x = porOme.get(k); if (!x) { x = novo(); porOme.set(k, x); } return x; };
     for (const m of mil.dados as any[]) {
@@ -50,8 +51,11 @@ export default function Regioes() {
       for (const x of [reg(r), ome(m.ome_id)]) {
         x.existente++; if (m.afastado_hoje) x.afastados++; if (ferias) x.ferias++; if (m.atividade === 'OPERACIONAL') x.operacional++;
       }
-      const c = municipioDe(dom, m.ome_id, m.secao_id);
-      if (!c && (!selRegiao || r === selRegiao)) semMun++;
+      const naRegiao = !selRegiao || r === selRegiao;
+      const res = m.municipio_residencia as number | null;
+      if (onde === 'residencia' && res && !String(res).startsWith('26') && naRegiao) foraPE++;
+      const c = onde === 'residencia' ? (res && String(res).startsWith('26') ? res : null) : municipioDe(dom, m.ome_id, m.secao_id);
+      if (!c && naRegiao && !(onde === 'residencia' && res)) semMun++;
       if (c && (!selRegiao || r === selRegiao)) {
         const y = porMun.get(c) || { ex: 0, disp: 0, af: 0, fe: 0 };
         y.ex++; if (m.afastado_hoje) y.af++; else y.disp++; if (ferias) y.fe++;
@@ -63,8 +67,8 @@ export default function Regioes() {
       reg(r).previsto = (reg(r).previsto || 0) + (q.previsto || 0);
       ome(q.ome_id).previsto = (ome(q.ome_id).previsto || 0) + (q.previsto || 0);
     }
-    return { porRegiao, porOme, porMun, semMun };
-  }, [dom, mil.dados, qod.dados, regioes, selRegiao]);
+    return { porRegiao, porOme, porMun, semMun, foraPE };
+  }, [dom, mil.dados, qod.dados, regioes, selRegiao, onde]);
 
   if (!dom || !calc) return <div className="pagina"><Carregando /></div>;
   const semEstrutura = !dom.omes.some((o) => o.regional && dom.omes.some((x) => x.comando_id === o.id));
@@ -72,7 +76,7 @@ export default function Regioes() {
   const omesRegiao = dom.omes.filter((o) => o.ativo && calc.porOme.has(o.id) && (!selRegiao || regioes.de(o.id).rotulo === selRegiao))
     .sort((a, b) => regioes.de(a.id).ordem - regioes.de(b.id).ordem || Number(!!b.regional) - Number(!!a.regional) || a.ordem - b.ordem);
   const consultaOme = (sigla: string) => nav(`/consultas?q=${codificar({ assunto: 'militares', filtros: [{ campo: 'situacao', op: 'in', valor: ['Ativo'] }, { campo: 'ome', op: 'in', valor: [sigla] }], modo: 'E', linhas: 'secao', colunas: 'disponivel', medida: 'qtd' })}`);
-  const consultaMun = (c: number) => nav(`/consultas?q=${codificar({ assunto: 'militares', filtros: [{ campo: 'situacao', op: 'in', valor: ['Ativo'] }, { campo: 'municipio', op: 'in', valor: [nomeMunicipio.get(c)!] }], modo: 'E', linhas: 'ome', colunas: 'posto', medida: 'qtd' })}`);
+  const consultaMun = (c: number) => nav(`/consultas?q=${codificar({ assunto: 'militares', filtros: [{ campo: 'situacao', op: 'in', valor: ['Ativo'] }, onde === 'residencia' ? { campo: 'residencia', op: 'in', valor: [`${nomeMunicipio.get(c)!}/PE`] } : { campo: 'municipio', op: 'in', valor: [nomeMunicipio.get(c)!] }], modo: 'E', linhas: 'ome', colunas: 'posto', medida: 'qtd' })}`);
 
   return (
     <div className="pagina">
@@ -107,23 +111,27 @@ export default function Regioes() {
       </div>
 
       <div className="pilha">
-        <Cartao titulo={`Mapa${selRegiao ? ` · ${selRegiao}` : ''}`} acoes={
+        <Cartao titulo={`Mapa${selRegiao ? ` · ${selRegiao}` : ''}`} acoes={<span className="acoes">
+          <select value={onde} onChange={(e) => { setOnde(e.target.value as any); setMun(null); }} aria-label="Onde">
+            <option value="trabalho">Onde trabalha</option><option value="residencia">Onde mora</option>
+          </select>
           <select value={medida} onChange={(e) => setMedida(e.target.value as any)} aria-label="Medida do mapa">
             {MEDIDAS.map((m) => <option key={m.id} value={m.id}>{m.rotulo}</option>)}
-          </select>}>
+          </select></span>}>
           <div className="mapa-regioes">
           <MapaPE valores={valoresMapa} rotulo={MEDIDAS.find((m) => m.id === medida)!.rotulo.toLowerCase()} selecionado={mun} onSelecionar={setMun} />
           <div className="mapa-lado">
             <h4>Maiores concentrações</h4>
             <ol>{[...valoresMapa.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([c, v]) => <li key={c}><button className="link" onClick={() => setMun(c)}>{nomeMunicipio.get(c)}</button> <span className="nota">{v.toLocaleString('pt-BR')}</span></li>)}</ol>
-            {calc.semMun > 0 && <p className="nota">{calc.semMun.toLocaleString('pt-BR')} militares sem município cadastrado (seção ou sede da OME){gestaoGlobal ? <>: <Link to="/admin?aba=estrutura">completar</Link></> : ''}.</p>}
+            {onde === 'trabalho' && calc.semMun > 0 && <p className="nota">{calc.semMun.toLocaleString('pt-BR')} militares sem município cadastrado (seção ou sede da OME){gestaoGlobal ? <>: <Link to="/admin?aba=estrutura">completar</Link></> : ''}.</p>}
+            {onde === 'residencia' && <p className="nota">Pelo município de residência informado na ficha.{calc.foraPE > 0 && ` ${calc.foraPE.toLocaleString('pt-BR')} moram fora de PE.`}{calc.semMun > 0 && ` ${calc.semMun.toLocaleString('pt-BR')} sem município de residência.`}</p>}
           </div>
           </div>
           {mun && (() => {
             const y = calc.porMun.get(mun);
             return (
               <div className="mapa-detalhe">
-                <span><strong>{nomeMunicipio.get(mun)}</strong>: {y ? `${y.ex} militares, ${y.disp} disponíveis, ${y.af} afastados (${y.fe} em férias)` : 'sem militares lotados'}</span>
+                <span><strong>{nomeMunicipio.get(mun)}</strong>: {y ? `${y.ex} militares${onde === 'residencia' ? ' moram aqui' : ''}, ${y.disp} disponíveis, ${y.af} afastados (${y.fe} em férias)` : onde === 'residencia' ? 'nenhum militar mora aqui' : 'sem militares lotados'}</span>
                 {y && <Botao pequeno onClick={() => consultaMun(mun)}>Ver na consulta</Botao>}
               </div>
             );

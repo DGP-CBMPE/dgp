@@ -130,7 +130,8 @@ const RELATORIOS: Rel[] = [
         titulo: `Situações funcionais vigentes${p.tipoReg ? ' — ' + REGISTRO_TIPO[p.tipoReg] : ''}`, agrupar: (r) => r.ome_sigla, linhas: l.sort(ordemOme(dom)),
         colunas: [...militarCols, { titulo: 'Seção', valor: (r) => r.secao_nome, largura: 22 }, { titulo: 'Situação', valor: (r) => REGISTRO_TIPO[r.tipo], largura: 18 },
           { titulo: 'Detalhe', valor: (r) => r.detalhe, largura: 24 }, { titulo: 'Início', valor: (r) => fmtData(r.data_inicio) },
-          { titulo: 'Término', valor: (r) => fmtData(r.data_fim) || 'indeterminado' }, { titulo: 'Processo SEI', valor: (r) => r.processo_sei, largura: 28 }],
+          { titulo: 'Término', valor: (r) => fmtData(r.data_fim) || 'indeterminado' }, { titulo: 'Processo SEI', valor: (r) => r.processo_sei, largura: 28 },
+          { titulo: 'Validação', valor: (r) => (r.validacao === 'PENDENTE' ? 'aguardando DGP' : r.validacao ? 'validada' : ''), largura: 16 }],
       };
     },
   },

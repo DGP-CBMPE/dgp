@@ -18,7 +18,7 @@ const Entregas = lazy(() => import('./pages/Entregas'));
 const Movimentacoes = lazy(() => import('./pages/Movimentacoes'));
 const Desligamentos = lazy(() => import('./pages/Desligamentos'));
 const Desligados = lazy(() => import('./pages/Desligados'));
-const Saidas = lazy(() => import('./pages/Saidas'));
+const Saidas = lazy(() => import('./pages/SaidasConfirmar'));
 const Admin = lazy(() => import('./pages/Admin'));
 const Auditoria = lazy(() => import('./pages/Auditoria'));
 const Referencias = lazy(() => import('./pages/Referencias'));
